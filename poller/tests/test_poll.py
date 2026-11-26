@@ -78,7 +78,7 @@ def test_error_collects_and_returns_false(poll):
 # ---- aprsc ----
 
 def aprsc_json(time_now=None, **server_extra):
-    server = {'server_id': 'T2TEST', 'software': 'aprsc', 'software_version': '2.1.19', 'os': 'Linux',
+    server = {'server_id': 'T2TEST', 'software': 'aprsc', 'software_version': '2.1.21', 'os': 'Linux',
               'uptime': 86400, 'is2': True}
     if time_now is not None:
         server['time_now'] = time_now
@@ -105,7 +105,7 @@ def aprsc_json(time_now=None, **server_extra):
 def test_parse_aprsc(poll):
     assert poll.parse_aprsc(aprsc_json()) is True
     p = poll.properties
-    assert p['id'] == 'T2TEST' and p['soft'] == 'aprsc' and p['vers'] == '2.1.19' and p['type'] == 'aprsc'
+    assert p['id'] == 'T2TEST' and p['soft'] == 'aprsc' and p['vers'] == '2.1.21' and p['type'] == 'aprsc'
     assert p['is2_server'] is True
     assert p['clients'] == 500 and p['clients_max'] == 1000 and p['connects'] == 12345
     assert p['total_bytes_out'] == 1010 and p['total_bytes_in'] == 2020

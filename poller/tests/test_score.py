@@ -56,7 +56,7 @@ def good_score():
 
 def good_props():
     return {'worst_load': 10.0, 'uptime': 10 * 86400, 'uplinks': [{'up': 86400}],
-            'soft': 'aprsc', 'vers': '2.1.19'}
+            'soft': 'aprsc', 'vers': '2.1.21'}
 
 
 def test_no_http_status_is_worst_score():
@@ -134,15 +134,37 @@ def test_no_uplinks_gives_no_uplink_penalty():
     assert 'uplink_uptime' not in s.score_components
 
 
+@pytest.mark.parametrize('version,disallowed', [
+    ('2.1.22', False),
+    ('2.1.21-g6099cb1', False),
+    ('2.1.21', False),
+    ('2.1.20', True),
+    ('2.1.20-g6099cb1', True),
+    ('2.1.16', True),
+    ('2.0.21', True),
+])
+def test_old_aprsc_version(version, disallowed):
+    s = good_score()
+    props = good_props()
+    props['vers'] = version
+    s.get(props)
+    # a disallowed version fails the server in the poller, it has no score penalty
+    assert 'version' not in s.score_components
+    assert s.server_version_disallowed(props) is disallowed
+
+
 @pytest.mark.parametrize('version,penalty,disallowed', [
-    ('2.1.19', None, False),
-    ('2.1.11', None, False),
-    ('2.1.10', 600, False),     # older than 2.1.11, but not older than 2.1.10
-    ('2.1.5', 600, True),       # older than both
+    ('2.1.21', None, False),
+    ('2.1.20', None, False),
+    ('2.1.19', 600, False),     # older than 2.1.20, but not older than 2.1.16
+    ('2.1.16', 600, False),
+    ('2.1.15', 600, True),      # older than both
     ('2.0.14', 600, True),
 ])
-def test_old_aprsc_version(version, penalty, disallowed):
+def test_version_penalty_rules(version, penalty, disallowed):
+    # The rule mechanism, independent of the currently configured versions
     s = good_score()
+    s.version_penalty = {'aprsc': {'2.1.16': None, '2.1.20': 600}}
     props = good_props()
     props['vers'] = version
     s.get(props)
