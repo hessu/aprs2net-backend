@@ -90,6 +90,20 @@ def test_tcp_poll_ipv6_uses_inet6(fake_socket):
     assert created[0].af == socket.AF_INET6
 
 
+def test_tcp_poll_binary_packets_after_login(fake_socket):
+    # A full feed port sends packets right after the login response, and
+    # they are not necessarily valid UTF-8.
+    fake_socket([PROMPT, b'# logresp APRS2N-ET unverified, server T2TEST\r\n'
+        b'OE3XYZ>APRS,TCPIP*,qAC,T2AUSTRIA:!4852.90N/01536.64E&Traisnerh\xfctte U=13.7V\r\n'
+        b'N0CALL>APRS,qAC,T2TEST:>adjunct "filter default" filter in a packet\r\n'])
+    assert aprsis.TCPPoll(LOG).poll('10.0.0.1', 14580, 'T2TEST', 'IS4') == ['ok', 'Works fine!']
+
+
+def test_tcp_poll_binary_garbage(fake_socket):
+    fake_socket([b'\xff\xfe\x00\x80', b'\xfc\xff\r\n'])
+    assert aprsis.TCPPoll(LOG).poll('10.0.0.1', 14580, 'T2TEST', 'IS4')[0] == 'IS4-unrecognized'
+
+
 @pytest.mark.parametrize('prompt,response,code', [
     (b'', b'', 'IS4-acl'),
     (b'# Port full\r\n', b'', 'IS4-portfull'),

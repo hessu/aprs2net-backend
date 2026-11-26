@@ -6,9 +6,12 @@ APRS-IS testing client for the purpose of checking if a server is working
 import socket
 import re
 
-re_prompt_port_full = re.compile('# Port full')
-re_prompt_server_full = re.compile('# Server full')
-re_login_ok = re.compile('# logresp ([^ ]+) ([^, ]+), server ([A-Z0-9\\-]+)')
+# The data received from the server is matched as bytes, and never decoded
+# as a whole: a full feed port may send APRS-IS packets right after the login
+# response, and those contain arbitrary binary data which is not valid UTF-8.
+re_prompt_port_full = re.compile(b'# Port full')
+re_prompt_server_full = re.compile(b'# Server full')
+re_login_ok = re.compile(b'# logresp ([^ \\r\\n]+) ([^, \\r\\n]+), server ([A-Z0-9\\-]+)([^\\r\\n]*)')
 
 class TCPPoll:
     def __init__(self, log):
@@ -36,15 +39,15 @@ class TCPPoll:
         s.settimeout(self.sock_timeout)
         
         prompt = None
-        login_ok = ""
+        login_ok = b""
         
         try:
             s.connect((host, port))
-            prompt = s.recv(1024).decode('UTF-8')
+            prompt = s.recv(1024)
             self.log.debug('%s: Login prompt: %s', self.id, repr(prompt))
             login_command = "user %s pass -1 vers aprs2net-poll 2.0\r\n" % self.mycall
             s.send(login_command.encode('ASCII'))
-            login_ok = s.recv(1024).decode('UTF-8')
+            login_ok = s.recv(1024)
             self.log.debug('%s: Login response: %s', self.id, repr(login_ok))
             s.close()
         except IOError as e:
@@ -67,7 +70,7 @@ class TCPPoll:
         
         s = None
         
-        if prompt == "":
+        if prompt == b"":
             return self.error('acl', 'Server closed connection immediately without sending version string (ACL?)')
         
         m = re_prompt_port_full.search(prompt)
@@ -85,9 +88,11 @@ class TCPPoll:
             self.log.info('%s: Login response not recognized: %s', self.id, repr(login_ok))
             return self.error('unrecognized', "APRS-IS login response line not recognized")
         
-        my_back = m.group(1)
-        verif_s = m.group(2)
-        serverid_back = m.group(3)
+        # Only the matched fields of the login response line are decoded
+        my_back = m.group(1).decode('ascii', 'replace')
+        verif_s = m.group(2).decode('ascii', 'replace')
+        serverid_back = m.group(3).decode('ascii', 'replace')
+        logresp_tail = m.group(4)
         
         if my_back != self.mycall:
             return self.error('login', "APRS-IS login response does not contain my callsign %s" % self.mycall)
@@ -98,7 +103,7 @@ class TCPPoll:
         if serverid_back != serverid:
             return self.error('serverid', "APRS-IS login response for '%s' has unexpected server ID: '%s'" % (serverid, serverid_back))
         
-        if login_ok.find('adjunct "filter default" filter') > 0:
+        if b'adjunct "filter default" filter' in logresp_tail:
             return self.error('defaultfilter', "APRS-IS login response for '%s' says a default filter is configured" % (serverid,))
         
         self.log.info("%s: APRS-IS TCP OK: %s port %s", self.id, host, port)
