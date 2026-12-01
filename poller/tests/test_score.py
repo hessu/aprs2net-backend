@@ -56,7 +56,7 @@ def good_score():
 
 def good_props():
     return {'worst_load': 10.0, 'uptime': 10 * 86400, 'uplinks': [{'up': 86400}],
-            'soft': 'aprsc', 'vers': '2.1.21'}
+            'soft': 'aprsc', 'vers': '3.0.1'}
 
 
 def test_no_http_status_is_worst_score():
@@ -135,11 +135,14 @@ def test_no_uplinks_gives_no_uplink_penalty():
 
 
 @pytest.mark.parametrize('version,disallowed', [
-    ('2.1.22', False),
-    ('2.1.21-g6099cb1', False),
-    ('2.1.21', False),
-    ('2.1.20', True),
-    ('2.1.20-g6099cb1', True),
+    ('3.1.0', False),
+    ('3.0.2', False),
+    ('3.0.1-g6099cb1', False),
+    ('3.0.1', False),
+    ('3.0.0', True),
+    ('2.1.23', True),
+    ('2.1.23-g6099cb1', True),
+    ('2.1.21', True),
     ('2.1.16', True),
     ('2.0.21', True),
 ])

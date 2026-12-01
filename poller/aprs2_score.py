@@ -85,7 +85,7 @@ class Score:
         # A score of None indicates the version is not acceptable.
         # TODO: make configurable from config file.
         self.version_penalty = {
-            'aprsc': { '2.1.21': None }
+            'aprsc': { '3.0.1': None }
         }
         
         # poll time, in seconds (float), per address family ("ipv4", "ipv6")
