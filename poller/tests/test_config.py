@@ -196,6 +196,24 @@ def test_address_map(manager, red):
     }
 
 
+def test_address_map_has_ipv6_addresses_in_canonical_form(manager, red):
+    # the poller looks up the uplink addresses in their canonical form
+    manager.process_config_json({'rotate.aprs2.net': {'servers': {
+        'T2UPPER': {'host': 'upper', 'ipv4': '10.0.0.1', 'ipv6': '2001:DB8::A'},
+        'T2LONG': {'host': 'long', 'ipv4': '10.0.0.2', 'ipv6': '2001:0db8:0000:0000:0000:0000:0000:000b'},
+        'T2SPACE': {'host': 'space', 'ipv4': '10.0.0.3', 'ipv6': ' 2001:db8::c '},
+        'T2ODD': {'host': 'odd', 'ipv4': '10.0.0.4', 'ipv6': 'not an address'},
+    }}})
+    assert red.address_map == {
+        '10.0.0.1': 'T2UPPER', '2001:db8::a': 'T2UPPER',
+        '10.0.0.2': 'T2LONG', '2001:db8::b': 'T2LONG',
+        '10.0.0.3': 'T2SPACE', '2001:db8::c': 'T2SPACE',
+        '10.0.0.4': 'T2ODD', 'not an address': 'T2ODD',
+    }
+    # the server's configuration is stored as the portal gave it
+    assert red.servers['T2UPPER']['ipv6'] == '2001:DB8::A'
+
+
 def previous_state(red):
     red.servers = {'T2X': {'id': 'T2X'}}
     red.pollq = {'T2X': 1}

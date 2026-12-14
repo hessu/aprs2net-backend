@@ -13,6 +13,7 @@ import threading
 import time
 import random
 import re
+import socket
 
 POLL_INTERVAL = 2*60
 
@@ -42,6 +43,17 @@ test_setup = {
         'ipv6': '2a03:b240:100::1'
     },
 }
+
+def inet6_normalize(addr_s):
+    """
+    The canonical text form of an IPv6 address, as the poller's
+    map_addr_id() looks it up in the address map. Something which is not
+    an IPv6 address is returned as it is.
+    """
+    try:
+        return socket.inet_ntop(socket.AF_INET6, socket.inet_pton(socket.AF_INET6, addr_s.strip()))
+    except (socket.error, ValueError, AttributeError):
+        return addr_s
 
 class ConfigManager:
     def __init__(self, log, red, portal_servers_url, portal_rotates_url, unmanaged_rotates = {}, credentials = None,
@@ -304,7 +316,9 @@ class ConfigManager:
             
             addr_map[ip4] = id
             if ip6 != None:
-            	addr_map[ip6] = id
+                # the portal may write the address in upper case, or with
+                # its zeros uncompressed
+                addr_map[inet6_normalize(ip6)] = id
             
             if c.get('deleted'):
                 #self.log.info("Server is marked as deleted, removing from poll queue: %s", id)
