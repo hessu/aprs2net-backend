@@ -213,8 +213,19 @@ class NagiosDriver:
         """
         
         while True:
-            self.poll()
+            self.poll_round()
             time.sleep(self.poll_interval)
+    
+    def poll_round(self):
+        """
+        Do a single polling round, surviving whatever goes wrong in it,
+        such as a server list of an unexpected shape. The old nagios
+        configuration stays in effect, and the next round runs as usual.
+        """
+        try:
+            self.poll()
+        except Exception:
+            self.log.exception("Polling round failed")
 
 
 if __name__ == '__main__':

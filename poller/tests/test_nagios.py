@@ -298,6 +298,31 @@ def test_main_loop(start, nagios_module, monkeypatch):
     assert events == ['poll', 60, 'poll', 60]
 
 
+def test_main_loop_survives_a_failing_round(start, nagios_module, monkeypatch, caplog):
+    class Stop(Exception):
+        pass
+
+    events = []
+
+    def sleep(seconds):
+        events.append(seconds)
+        if len(events) == 4:
+            raise Stop()
+
+    d = start('poll_interval=60\n')
+    d.out.write_text('old')
+    # a server which is not an object in the server list
+    monkeypatch.setattr(d.config_manager, 'fetch_config', lambda url, session=None: ({'T2A': 'broken'}, 'etag-1'))
+    monkeypatch.setattr(nagios_module.time, 'sleep', sleep)
+    with pytest.raises(Stop):
+        d.loop()
+    assert events == [60, 60, 60, 60]
+    assert "Polling round failed" in caplog.text
+    # the old configuration is kept, and the list is downloaded again
+    assert d.out.read_text() == 'old'
+    assert d.config_manager.config_etag is None
+
+
 # ---- aprs2net-nagtest.py ----
 
 @pytest.mark.parametrize('seconds, expect', [
