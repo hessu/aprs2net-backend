@@ -190,7 +190,10 @@ class Score:
         
         if len(ups) > 0:
             upl = ups[0]
-            uplink_uptime = upl.get('up', 0)
+            # an uplink which does not report its uptime gets the full penalty
+            uplink_uptime = upl.get('up')
+            if not isinstance(uplink_uptime, (int, float)):
+                uplink_uptime = 0
             if uplink_uptime < self.uplink_uptime_penalty_time:
                 penalty = self.uplink_uptime_penalty_time - uplink_uptime
                 self.score_add('uplink_uptime', penalty, dur_str(uplink_uptime))

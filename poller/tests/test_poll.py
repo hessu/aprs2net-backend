@@ -120,6 +120,25 @@ def test_parse_aprsc(poll):
     assert poll.check_properties() is True
 
 
+def test_parse_aprsc_unlimited_clients_max(poll):
+    # a clients_max of 0 is unlimited: our own cap applies
+    j = aprsc_json()
+    j['totals']['clients_max'] = 0
+    assert poll.parse_aprsc(j) is True
+    assert poll.properties['user_load'] == pytest.approx(500 / 3500 * 100.0)
+
+
+@pytest.mark.parametrize('clients_max, load', [
+    (1000, 50.0),
+    (7000, 500 / 3500 * 100.0),     # capped
+    (0, 500 / 3500 * 100.0),        # unlimited
+    (-1, 500 / 3500 * 100.0),
+])
+def test_total_user_load(poll, clients_max, load):
+    poll.properties.update({'clients': 500, 'clients_max': clients_max})
+    assert poll.total_user_load() == pytest.approx(load)
+
+
 def test_parse_aprsc_peers(poll):
     j = aprsc_json()
     # aprsc cuts the port numbers out of the peer addresses
@@ -373,6 +392,8 @@ def test_uplink_ok_for_rotate_member(poll):
     ([uplink(id=None)], 'uplinks-odd'),
     ([uplink(id='T2CORE')], 'uplinks-wrong'),
     ([uplink(rx_last=301)], 'uplinks-stuck'),
+    # the server does not say when it last got data from the uplink
+    ([uplink(rx_last=None)], 'uplinks-odd'),
 ])
 def test_uplink_failures_for_rotate_member(poll, uplinks, code):
     poll.properties['uplinks'] = uplinks

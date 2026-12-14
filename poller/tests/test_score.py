@@ -217,3 +217,12 @@ def test_explicit_failure_component_dominates():
     s = good_score()
     s.score_add('server-fail', 1000, '1000')
     assert s.get(good_props()) == 1100.0
+
+
+def test_uplink_without_uptime_gets_full_penalty():
+    # aprsc status.json without since_connect: the key is there, but None
+    s = good_score()
+    props = good_props()
+    props['uplinks'] = [{'up': None}]
+    s.get(props)
+    assert s.score_components['uplink_uptime'][0] == 900

@@ -390,7 +390,7 @@ class Poll:
             #self.log.debug("%s: got %s: %r", self.id, k, self.properties[k])
         
         self.properties['uptime'] = self.javap3_decode_uptime(self.properties['uptime'])
-        self.properties['user_load'] = float(self.properties['clients']) / float(min(self.client_cap, self.properties['clients_max'])) * 100.0
+        self.properties['user_load'] = self.total_user_load()
         self.properties['worst_load'] = self.properties['user_load']
         self.properties['type'] = 'javap3'
         
@@ -564,7 +564,7 @@ class Poll:
         self.properties['total_bytes_in'] = int(clients_tag.find('rcvdtotals').attrib.get('bytes'))
         self.properties['total_bytes_out'] = int(clients_tag.find('xmtdtotals').attrib.get('bytes'))
         
-        self.properties['user_load'] = float(self.properties['clients']) / float(min(self.client_cap, self.properties['clients_max'])) * 100.0
+        self.properties['user_load'] = self.total_user_load()
         self.properties['worst_load'] = self.properties['user_load']
         
         #
@@ -722,7 +722,7 @@ class Poll:
         self.properties['total_bytes_in'] = j_totals.get('tcp_bytes_rx', 0) + j_totals.get('udp_bytes_rx', 0) + j_totals.get('sctp_bytes_rx', 0)
         
         # user load percentage
-        worst_load = u_load = float(self.properties['clients']) / float(min(self.client_cap, self.properties['clients_max'])) * 100.0
+        worst_load = u_load = self.total_user_load()
         
         # full feed port listeners (v4/v6) are tracked separately
         ff_listeners = []
@@ -809,6 +809,16 @@ class Poll:
         
         return True
         
+    def total_user_load(self):
+        """
+        User load percentage of the whole server, from the 'clients' and
+        'clients_max' properties. A clients_max <= 0 means unlimited, and
+        then our client_cap applies, as for the individual listeners.
+        """
+        m = self.properties['clients_max']
+        cap = min(self.client_cap, m) if m > 0 else self.client_cap
+        return float(self.properties['clients']) / float(cap) * 100.0
+    
     def note_is2_listener(self, port, is2, is2_upgrade):
         """
         Record the IS2 flags of a TCP listener on the given port (string),
@@ -1021,8 +1031,12 @@ class Poll:
         if required_upstream and required_upstream not in uplink_member:
             return self.error('uplinks-wrong', 'Connected to wrong upstream server')
         
-        if upl.get('rx_last') > 300:
-            return self.error('uplinks-stuck', 'Uplink stuck: last received data %d seconds ago' % upl.get('rx_last'))
+        rx_last = upl.get('rx_last')
+        if not isinstance(rx_last, (int, float)):
+            return self.error('uplinks-odd', 'Uplink does not report when data was last received from it')
+        
+        if rx_last > 300:
+            return self.error('uplinks-stuck', 'Uplink stuck: last received data %d seconds ago' % rx_last)
         
         self.log.info('Uplink: Connected to %s [%s]', upl.get('addr_rem'), upl.get('id'))
         
