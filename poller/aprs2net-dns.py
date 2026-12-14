@@ -88,8 +88,9 @@ DEFAULT_CONF = {
     # heartbeat stop without waiting for resolver caches
     'failover_record_ttl': '60',
     
-    # DNS TTL
-    'dns_ttl': '600',
+    # DNS TTL of the A, AAAA and CNAME records, on both the BIND and
+    # cloudflare backends
+    'dns_ttl': '300',
 }
 
 class DNSDriver:
@@ -903,7 +904,7 @@ class DNSDriver:
             ok = self.dns_push_bind(logid, zone, fqdn, v4_addrs, v6_addrs, cname) and ok
         
         if self.dns_cloudflare:
-            ok = self.dns_cloudflare.dns_push(logid, zone, fqdn, v4_addrs, v6_addrs, cname) and ok
+            ok = self.dns_cloudflare.dns_push(logid, zone, fqdn, v4_addrs, v6_addrs, cname, ttl=self.dns_ttl) and ok
         
         if ok:
             # remember what is in the DNS now, so that the same records are
