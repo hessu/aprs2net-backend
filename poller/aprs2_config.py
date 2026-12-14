@@ -183,24 +183,35 @@ class ConfigManager:
         if j == False:
             return False
         
-        result = self.process_config_json(j)
+        if not self.process_config_json(j):
+            return False
         
         # Only remember the etag once the config has been applied. If the
-        # processing fails midway, the same config must be downloaded and
-        # processed again on the next round, instead of getting a 304 for
-        # it until the portal's config happens to change.
+        # processing fails midway, or the config is refused, the config
+        # must be downloaded and processed again on the next round, instead
+        # of getting a 304 for it until the portal's config happens to change.
         self.config_etag = new_etag
         
-        return result
+        return True
     
     def process_config_json(self, j):
         """
-        Process the contents of a downloaded server config JSON
+        Process the contents of a downloaded server config JSON. Returns
+        True if the config was applied, False if it was refused.
+        
+        An empty config is refused, and the previous one stays in effect:
+        applying it would delete all servers and rotates. Nothing is
+        written in the database before the whole config has been checked.
         """
+        
+        if not isinstance(j, dict):
+            self.log.error("Portal: config JSON is not an object, ignoring it")
+            return False
         
         polled = {}
         uniqs = {}
         members = {}
+        rotates = {}
         
         for rid in j:
             #self.log.debug("rotate %s", rid)
@@ -228,7 +239,17 @@ class ConfigManager:
                     uniqs[id] = new
                     
             rotate['members'] = members[rid]
-            self.red.storeRotate(rid, rotate)
+            rotates[rid] = rotate
+        
+        # Only servers with an IPv4 address are usable, see below
+        usable_servers = [id for id in uniqs if uniqs[id].get('ipv4') != None]
+        if not rotates or not usable_servers:
+            self.log.error("Portal: config has %d rotates and %d usable servers, ignoring it and keeping the old config",
+                len(rotates), len(usable_servers))
+            return False
+        
+        for rid in rotates:
+            self.red.storeRotate(rid, rotates[rid])
         
         self.log.info("Saving servers...")
         
@@ -275,6 +296,8 @@ class ConfigManager:
         self.log.info("Applied new server configuration")
         self.pollq_cleanup(polled)
         self.rotate_cleanup(members)
+        
+        return True
     
     def pollq_cleanup(self, polled):
         """

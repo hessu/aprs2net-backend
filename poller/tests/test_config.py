@@ -169,20 +169,69 @@ def test_address_map(manager, red):
     }
 
 
-def test_empty_config(manager, red):
+def previous_state(red):
     red.servers = {'T2X': {'id': 'T2X'}}
     red.pollq = {'T2X': 1}
-    manager.process_config_json({})
-    assert red.servers == {} and red.pollq == {}
-    assert red.address_map == {}
+    red.rotates = {'rotate.aprs2.net': {'members': ['T2X']}}
+    red.address_map = {'10.0.0.1': 'T2X'}
+
+
+def assert_previous_state_kept(red):
+    assert red.servers == {'T2X': {'id': 'T2X'}}
+    assert red.pollq == {'T2X': 1}
+    assert red.rotates == {'rotate.aprs2.net': {'members': ['T2X']}}
+    assert red.address_map == {'10.0.0.1': 'T2X'}
+    assert red.log == []
+
+
+@pytest.mark.parametrize('config', [
+    {},
+    [],
+    None,
+    # only pollers
+    {'t2poll.aprs2.net': {'servers': {'T2POLL-FI': {'host': 'poller', 'ipv4': '10.0.0.100'}}}},
+    # rotates without servers
+    {'rotate.aprs2.net': {'servers': {}}, 'hubs.aprs2.net': {'servers': {}}},
+    # no usable servers: IPv6 only
+    {'rotate.aprs2.net': {'servers': {'T2SIX': {'host': 'six', 'ipv6': '2001:db8::6'}}}},
+])
+def test_empty_config_is_ignored(manager, red, config):
+    # A suddenly empty config must not delete all the servers and rotates
+    previous_state(red)
+    assert manager.process_config_json(config) is False
+    assert_previous_state_kept(red)
+
+
+def test_broken_config_writes_nothing(manager, red):
+    # the whole config is checked before anything is written
+    previous_state(red)
+    cfg = portal_json()
+    cfg['zzz.aprs2.net'] = 'not a rotate'
+    with pytest.raises(Exception):
+        manager.process_config_json(cfg)
+    assert_previous_state_kept(red)
+
+
+def test_good_config_is_applied(manager, red):
+    previous_state(red)
+    assert manager.process_config_json(portal_json()) is True
+    assert 'T2X' not in red.servers and 'T2TEST' in red.servers
 
 
 # ---- etag handling ----
 
 def test_etag_remembered_after_config_is_applied(manager, monkeypatch):
-    monkeypatch.setattr(manager, 'fetch_config', lambda url, etag=None: ({}, '"e1"'))
-    manager.refresh_config()
+    monkeypatch.setattr(manager, 'fetch_config', lambda url, etag=None: (portal_json(), '"e1"'))
+    assert manager.refresh_config() is True
     assert manager.config_etag == '"e1"'
+
+
+def test_etag_not_remembered_for_ignored_config(manager, red, monkeypatch):
+    # an empty config is fetched again on the next round
+    manager.config_etag = '"e0"'
+    monkeypatch.setattr(manager, 'fetch_config', lambda url, etag=None: ({}, '"e1"'))
+    assert manager.refresh_config() is False
+    assert manager.config_etag == '"e0"'
 
 
 def test_etag_not_remembered_if_processing_fails(manager, monkeypatch):
@@ -199,7 +248,7 @@ def test_etag_not_remembered_if_processing_fails(manager, monkeypatch):
     assert manager.config_etag == '"e0"'
 
     applied = []
-    monkeypatch.setattr(manager, 'process_config_json', applied.append)
+    monkeypatch.setattr(manager, 'process_config_json', lambda j: applied.append(j) or True)
     manager.refresh_config()
     assert applied == [{}]
     assert manager.config_etag == '"e1"'
