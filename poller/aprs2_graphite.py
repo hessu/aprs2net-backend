@@ -1,11 +1,15 @@
 
 import queue
 import threading
+import time
 
 import graphitesend
 
 # don't hold a massive backlog, just momentary spikes
 max_queue_size = 500
+
+# minimum interval between connection attempts, seconds
+reconnect_interval = 30
 
 g_thread = None
 
@@ -14,7 +18,7 @@ class GraphiteThread(object):
         self.log = log
         self.graphite = None
         self.thr = None
-        
+        self.last_connect_attempt = None
         
         self.queue = queue.Queue(max_queue_size)
         self.stopping = threading.Event()
@@ -27,6 +31,16 @@ class GraphiteThread(object):
         
     def check_connect(self):
         if self.graphite == None or self.graphite.socket == None:
+            # Do not hammer the server, or stall on every queued item
+            # while it is down.
+            now = time.monotonic()
+            if self.last_connect_attempt != None and now - self.last_connect_attempt < reconnect_interval:
+                return
+            self.last_connect_attempt = now
+            
+            # drop a client which has lost its socket, so that senders
+            # see that we are disconnected
+            self.graphite = None
             try:
                 self.log.info("Connecting to Graphite")
                 self.graphite = graphitesend.GraphiteClient(fqdn_squash=True, graphite_server='t2graph.aprs2.net', graphite_port=2003)
@@ -45,7 +59,12 @@ class GraphiteThread(object):
                 
                 self.queue.task_done()
             except queue.Empty:
-                pass
+                # Senders do not queue anything while disconnected, so
+                # the reconnect has to be driven from here.
+                try:
+                    self.check_connect()
+                except Exception as e:
+                    self.log.error("GraphiteThread: reconnect failed: %r", e)
             except Exception as e:
                 import traceback
                 self.log.error("GraphiteThread: %s", traceback.format_exc())
@@ -92,7 +111,7 @@ class GraphiteSender(object):
         try:
             g_thread.queue.put(('aprs2.%s.%s' % (self.hostname, metric), value), block = True, timeout = 0.1)
             return True
-        except Queue.Full:
+        except queue.Full:
             self.log.error("GraphiteSender: queue full")
             return False
 
