@@ -316,6 +316,10 @@ def test_main_loop(start, nagios_module, monkeypatch):
     (3600.0, '1h'),
     (93784.4, '1d2h3m4s'),
     (0.4, '0s'),
+    # whole seconds, not rounded up to 60s
+    (3599.6, '59m59s'),
+    (59.9, '59s'),
+    (86399.99, '23h59m59s'),
 ])
 def test_dur_str(nagtest_module, seconds, expect):
     assert nagtest_module.dur_str(seconds) == expect

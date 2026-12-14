@@ -19,25 +19,28 @@ def dur_str(i):
     """
     A duration of i seconds as days, hours, minutes and seconds: 1d2h3m4s
     """
+    # Whole seconds: rounding the seconds left over at the end would print
+    # 3599.6 as 59m60s
+    i = int(i)
     s = ''
     
     if i >= 86400:
-        d = int(i // 86400)
+        d = i // 86400
         i -= d * 86400
         s += '%dd' % d
         
     if i >= 3600:
-        d = int(i // 3600)
+        d = i // 3600
         i -= d * 3600
         s += '%dh' % d
         
     if i >= 60:
-        d = int(i // 60)
+        d = i // 60
         i -= d * 60
         s += '%dm' % d
         
     if i > 0 or s == '':
-        s += '%.0fs' % i
+        s += '%ds' % i
     
     return s
 
