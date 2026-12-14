@@ -282,3 +282,74 @@ def test_is2_poll_timeout_and_refused(fake_socket):
     assert aprsis.IS2Poll(LOG).poll('10.0.0.1', 14581, 'T2TEST', 'IS24')[0] == 'IS24-timeout'
     fake_socket([], connect_exc=ConnectionRefusedError(111, 'refused'))
     assert aprsis.IS2Poll(LOG).poll('10.0.0.1', 14581, 'T2TEST', 'IS24')[0] == 'IS24-socket'
+
+
+# ---- more failure paths ----
+
+class BadCloseSocket(FakeSocket):
+    """A socket which also fails to close, as one which never connected may."""
+    def close(self):
+        raise OSError(9, 'Bad file descriptor')
+
+
+@pytest.fixture
+def bad_close_socket(monkeypatch):
+    def setup(chunks, connect_exc):
+        monkeypatch.setattr(aprsis.socket, 'socket', lambda af, kind: BadCloseSocket(chunks, connect_exc))
+    return setup
+
+
+def test_tcp_poll_failing_close_does_not_hide_the_error(bad_close_socket):
+    bad_close_socket([], ConnectionRefusedError(111, 'Connection refused'))
+    result = aprsis.TCPPoll(LOG).poll('10.0.0.1', 14580, 'T2TEST', 'IS4')
+    assert result[0] == 'IS4-socket' and 'refused' in result[1]
+
+
+def test_is2_poll_failing_close_does_not_hide_the_error(bad_close_socket):
+    bad_close_socket([], socket.timeout('timed out'))
+    assert aprsis.IS2Poll(LOG).poll('10.0.0.1', 14581, 'T2TEST', 'IS24')[0] == 'IS24-timeout'
+    bad_close_socket([], ConnectionRefusedError(111, 'Connection refused'))
+    result = aprsis.IS2Poll(LOG).poll('10.0.0.1', 14581, 'T2TEST', 'IS24')
+    assert result[0] == 'IS24-socket' and 'refused' in result[1]
+
+
+def test_is2_poll_firewalled(fake_socket):
+    fake_socket([], connect_exc=PermissionError(13, 'Permission denied'))
+    result = aprsis.IS2Poll(LOG).poll('10.0.0.1', 14581, 'T2TEST', 'IS24')
+    assert result[0] == 'IS24-socket'
+    assert 'firewalled' in result[1]
+
+
+def test_is2_poll_ipv6_uses_inet6(fake_socket):
+    created = fake_socket([is2_frame(server_signature())])
+    assert aprsis.IS2Poll(LOG).poll('2001:db8::1', 14581, 'T2TEST', 'IS26') == ['ok', 'Works fine!']
+    assert created[0].af == socket.AF_INET6
+    assert created[0].addr == ('2001:db8::1', 14581)
+    assert created[0].timeout == 5
+
+
+def test_is2_poll_frame_too_large(fake_socket):
+    # the largest frame which is accepted, and one byte more
+    body = pb_len(2, b'x' * (aprsis.IS2_MAXIMUM_FRAME_LEN - 8))
+    assert len(is2_frame(body)) == aprsis.IS2_MAXIMUM_FRAME_LEN
+    fake_socket([is2_frame(body)])
+    # read in full: not a server signature, which is a decoding failure and not a framing one
+    assert aprsis.IS2Poll(LOG).poll('10.0.0.1', 14581, 'T2TEST', 'IS24')[0] == 'IS24-decode'
+
+    created = fake_socket([is2_frame(body + b'x')])
+    result = aprsis.IS2Poll(LOG).poll('10.0.0.1', 14581, 'T2TEST', 'IS24')
+    assert result[0] == 'IS24-framing' and 'too large' in result[1]
+    assert created[0].closed
+
+
+def test_varint_too_long():
+    with pytest.raises(ProtobufError, match='too long'):
+        pb_varint(b'\xff' * 10, 0)
+    # ten bytes is the longest there is: a 64-bit value
+    assert pb_varint(b'\xff' * 9 + b'\x01', 0) == (2 ** 64 - 1, 10)
+
+
+@pytest.mark.parametrize('wire_type, length', [(1, 8), (5, 4)])
+def test_pb_fields_truncated_fixed_width_field(wire_type, length):
+    with pytest.raises(ProtobufError, match='truncated fixed-width'):
+        pb_fields(bytes([(3 << 3) | wire_type]) + b'x' * (length - 1))

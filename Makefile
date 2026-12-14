@@ -14,8 +14,9 @@ test:
 	cd poller && $(PYTHON) -m pytest tests
 
 # Run the test suite and report test coverage (lines and branches), settings
-# in poller/.coveragerc. Fails if the tests fail, or if the coverage of the
-# DNS driver is too low.
+# in poller/.coveragerc. Fails if the tests fail, if the total coverage is
+# below the fail_under set there, or if the coverage of the DNS driver is
+# too low.
 coverage:
 	cd poller && $(PYTHON) -m pytest tests --cov --cov-report=term-missing
 	@echo

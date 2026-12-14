@@ -159,3 +159,229 @@ def test_crashing_poll_is_a_failure(poller):
     assert state['status'] == 'fail'
     assert state['errors'][0][0] == 'crash'
     assert 'boom' in state['errors'][0][1]
+
+
+# ---- startup ----
+
+CONFIG = """
+[poller]
+site_descr=Test Site, FI
+poll_interval=120
+portal_servers_url=https://portal.example.com/servers
+portal_rotates_url=https://portal.example.com/rotates
+portal_min_servers_pct=30
+"""
+
+
+class FakeConfigManager:
+    def __init__(self, log, red, servers_url, rotates_url, min_servers_pct=None):
+        self.args = (red, servers_url, rotates_url, min_servers_pct)
+        self.started = False
+
+    def start(self):
+        self.started = True
+
+
+class StartRedis(FakeRedis):
+    def __init__(self, **kwargs):
+        super().__init__()
+        self.kwargs = kwargs
+        self.web_config = None
+
+    def setWebConfig(self, conf):
+        self.web_config = conf
+
+
+@pytest.fixture
+def start(poller_module, monkeypatch, tmp_path):
+    logging_configs = []
+    monkeypatch.setattr(poller_module.logging.config, 'fileConfig', logging_configs.append)
+    # the constructor switches log timestamps to UTC, for the whole process
+    monkeypatch.setattr(logging.Formatter, 'converter', logging.Formatter.converter)
+    monkeypatch.setattr(poller_module.aprs2_redis, 'APRS2Redis', StartRedis)
+    monkeypatch.setattr(poller_module.aprs2_config, 'ConfigManager', FakeConfigManager)
+
+    def start(config=CONFIG):
+        path = tmp_path / 'poller.conf'
+        path.write_text(config)
+        p = poller_module.Poller(str(path))
+        assert logging_configs == [str(path)]
+        return p
+    return start
+
+
+def test_startup(start, poller_module):
+    p = start()
+    assert p.poll_interval == 120
+    assert p.web_config == {'site_descr': 'Test Site, FI'}
+    # the poller uses the default redis database, the DNS driver another
+    assert p.red.kwargs == {}
+    assert p.red.web_config == p.web_config
+    assert p.config_manager.args == (p.red, 'https://portal.example.com/servers',
+        'https://portal.example.com/rotates', 30)
+    assert p.config_manager.started is True
+    assert (p.threads_now, p.threads_max, p.threads) == (0, 32, [])
+    assert p.software_type_cache == {} and p.rates_cache == {} and p.address_map == {}
+    assert logging.Formatter.converter is poller_module.time.gmtime
+
+
+def test_startup_defaults(start):
+    p = start('[poller]\n')
+    assert p.poll_interval == 300
+    assert p.web_config == {'site_descr': 'Unconfigured, CC'}
+    assert p.config_manager.args[3] == 50
+
+
+# ---- scheduling ----
+
+class QueueRedis(FakeRedis):
+    """Adds the server list and the polling queue."""
+    def __init__(self):
+        super().__init__()
+        self.servers = {}
+        self.due = []
+        self.pollq = {}
+        self.removed = []
+        self.address_maps = []
+
+    def getPollSet(self):
+        return list(self.due)
+
+    def getServer(self, id):
+        return self.servers.get(id)
+
+    def setPollQ(self, id, t):
+        self.pollq[id] = t
+
+    def delPollQ(self, id):
+        self.removed.append(id)
+
+    def getAddressMap(self):
+        self.address_maps.append(1)
+        return {'10.0.0.1': 'T2A', 'n': len(self.address_maps)}
+
+
+@pytest.fixture
+def scheduler(poller):
+    poller.red = QueueRedis()
+    poller.threads_now = 0
+    poller.threads_max = 32
+    poller.threads = []
+    poller.address_map_refresh_t = 0
+    poller.address_map_refresh_int = 300
+    poller.polled = []
+
+    def poll(server):
+        poller.threads_now += 1
+        poller.polled.append(server['id'])
+    poller.poll = poll
+    return poller
+
+
+def test_due_servers_are_polled_and_rescheduled(scheduler):
+    red = scheduler.red
+    red.servers = {'T2A': {'id': 'T2A'}, 'T2B': {'id': 'T2B'}}
+    red.due = ['T2A', 'T2B']
+    scheduler.loop_consider_polls()
+    assert scheduler.polled == ['T2A', 'T2B']
+    assert red.pollq == {'T2A': 10300, 'T2B': 10300}
+    assert red.removed == []
+
+
+def test_nothing_due(scheduler):
+    scheduler.loop_consider_polls()
+    assert scheduler.polled == []
+
+
+def test_removed_servers_are_dropped_from_the_queue(scheduler):
+    red = scheduler.red
+    red.servers = {'T2A': {'id': 'T2A'}, 'T2DEL': {'id': 'T2DEL', 'deleted': True}}
+    red.due = ['T2GONE', 'T2DEL', 'T2A']
+    scheduler.loop_consider_polls()
+    assert scheduler.polled == ['T2A']
+    assert red.removed == ['T2GONE', 'T2DEL']
+    assert red.pollq == {'T2A': 10300}
+
+
+def test_thread_limit(scheduler):
+    red = scheduler.red
+    red.servers = {i: {'id': i} for i in ('T2A', 'T2B', 'T2C')}
+    red.due = ['T2A', 'T2B', 'T2C']
+    scheduler.threads_now = 30
+    scheduler.loop_consider_polls()
+    # the rest stay due, and are polled when a thread is free
+    assert scheduler.polled == ['T2A', 'T2B']
+    assert sorted(red.pollq) == ['T2A', 'T2B']
+
+
+def test_poll_runs_in_a_thread(poller):
+    done = []
+    poller.threads_now = 0
+    poller.threads = []
+    poller.perform_poll = done.append
+    type(poller).poll(poller, SERVER)
+    assert poller.threads_now == 1
+    assert len(poller.threads) == 1
+    poller.threads[0].join(5)
+    assert done == [SERVER]
+    assert poller.threads[0].daemon is True
+
+    # the finished thread is reaped
+    poller.loop_reap_old_threads()
+    assert (poller.threads_now, poller.threads) == (0, [])
+
+
+def test_running_threads_are_kept(poller):
+    running = types.SimpleNamespace(is_alive=lambda: True, ident=1)
+    joined = []
+    finished = types.SimpleNamespace(is_alive=lambda: False, ident=2, join=lambda: joined.append(2))
+    poller.threads = [running, finished]
+    poller.threads_now = 2
+    poller.loop_reap_old_threads()
+    assert poller.threads == [running]
+    assert poller.threads_now == 1
+    assert joined == [2]
+
+
+def test_address_map_is_refreshed_at_intervals(scheduler):
+    scheduler.load_address_map()
+    assert scheduler.address_map == {'10.0.0.1': 'T2A', 'n': 1}
+    scheduler.now[0] += 300
+    scheduler.load_address_map()
+    assert scheduler.address_map['n'] == 1
+    scheduler.now[0] += 1
+    scheduler.load_address_map()
+    assert scheduler.address_map['n'] == 2
+
+
+def test_address_map_is_refreshed_when_the_clock_jumps_back(scheduler):
+    scheduler.load_address_map()
+    scheduler.now[0] -= 1
+    scheduler.load_address_map()
+    assert scheduler.address_map['n'] == 2
+
+
+def test_main_loop(scheduler, poller_module, monkeypatch):
+    class Stop(Exception):
+        pass
+
+    rounds = []
+
+    def sleep(seconds):
+        rounds.append((seconds, list(scheduler.polled)))
+        if len(rounds) == 3:
+            raise Stop()
+        if len(rounds) == 1:
+            # all threads busy during the second round
+            scheduler.threads_now = scheduler.threads_max
+
+    monkeypatch.setattr(poller_module.time, 'sleep', sleep)
+    scheduler.red.servers = {'T2A': {'id': 'T2A'}}
+    scheduler.red.due = ['T2A']
+    scheduler.threads = [types.SimpleNamespace(is_alive=lambda: len(rounds) < 2, ident=1, join=lambda: None)]
+    with pytest.raises(Stop):
+        scheduler.loop()
+    assert scheduler.address_map['n'] == 1
+    # polled on the first round, not on the second with no free threads,
+    # and again on the third when the old thread had been reaped
+    assert rounds == [(1, ['T2A']), (1, ['T2A']), (1, ['T2A', 'T2A'])]

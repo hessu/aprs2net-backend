@@ -321,3 +321,164 @@ def test_etag_kept_when_nothing_fetched(manager, monkeypatch):
     monkeypatch.setattr(manager, 'fetch_config', lambda url, etag=None: (False, None))
     assert manager.refresh_config() is False
     assert manager.config_etag == '"e0"'
+
+
+# ---- downloading ----
+
+import json
+import types
+
+import aprs2_config
+
+
+class FakeSession:
+    """Stands in for a requests session: one scripted response to get()."""
+    def __init__(self, status_code=200, content=b'{}', headers=None, exc=None):
+        self.status_code = status_code
+        self.content = content
+        self.headers = headers or {}
+        self.exc = exc
+        self.requests = []
+
+    def get(self, url, **kwargs):
+        self.requests.append((url, kwargs))
+        if self.exc:
+            raise self.exc
+
+        def raise_for_status():
+            if self.status_code >= 400:
+                raise IOError("HTTP %d" % self.status_code)
+        return types.SimpleNamespace(status_code=self.status_code, content=self.content,
+            headers=self.headers, raise_for_status=raise_for_status)
+
+
+def test_fetch_config(manager):
+    s = FakeSession(content=json.dumps(portal_json()).encode(), headers={'etag': '"e1"'})
+    assert manager.fetch_config('http://rotates', session=s) == (portal_json(), '"e1"')
+    assert s.requests == [('http://rotates', {
+        'headers': {'User-agent': 'aprs2net-ConfigManager/2.0'},
+        'timeout': 30, 'verify': True, 'cert': None,
+    })]
+    # the etag is only remembered by the caller, once the config is applied
+    assert manager.config_etag is None
+
+
+def test_fetch_config_without_an_etag(manager):
+    assert manager.fetch_config('http://rotates', session=FakeSession(content=b'{"a": 1}')) == ({'a': 1}, None)
+
+
+def test_fetch_config_asks_for_changes_only(manager):
+    manager.config_etag = '"e1"'
+    s = FakeSession(status_code=304)
+    assert manager.fetch_config('http://rotates', session=s) == (False, None)
+    assert s.requests[0][1]['headers'] == {'User-agent': 'aprs2net-ConfigManager/2.0', 'If-None-Match': '"e1"'}
+    # the manager's own headers are not changed
+    assert manager.rhead == {'User-agent': 'aprs2net-ConfigManager/2.0'}
+
+
+def test_fetch_config_same_etag_is_not_processed_again(manager):
+    # a server which answers 200 with the config we already have
+    manager.config_etag = '"e1"'
+    s = FakeSession(content=b'{"a": 1}', headers={'etag': '"e1"'})
+    assert manager.fetch_config('http://rotates', session=s) == (False, '"e1"')
+
+
+@pytest.mark.parametrize('session', [
+    FakeSession(exc=IOError("connection refused")),
+    FakeSession(status_code=500),
+    FakeSession(status_code=404),
+    FakeSession(status_code=204, content=b''),
+    FakeSession(content=b'<html>maintenance</html>', headers={'etag': '"e1"'}),
+], ids=['connection-error', 'http-500', 'http-404', 'http-204', 'bad-json'])
+def test_fetch_config_failures(manager, session):
+    assert manager.fetch_config('http://rotates', session=session) == (False, None)
+
+
+def test_fetch_config_uses_client_credentials(red):
+    m = ConfigManager(logging.getLogger('test-config'), red, 'http://servers', 'http://rotates',
+        credentials=('cert.pem', 'key.pem'))
+    s = FakeSession()
+    m.fetch_config('http://servers', session=s)
+    assert s.requests[0][1]['cert'] == ('cert.pem', 'key.pem')
+
+
+def test_refresh_config_downloads_and_applies(manager, red, monkeypatch):
+    s = FakeSession(content=json.dumps(portal_json()).encode(), headers={'etag': '"e1"'})
+    monkeypatch.setattr(aprs2_config.requests, 'Session', lambda: s)
+    assert manager.refresh_config() is True
+    assert s.requests[0][0] == 'http://rotates'
+    assert 'T2TEST' in red.servers
+    assert manager.config_etag == '"e1"'
+
+    # the next round asks for changes only, and gets none
+    s.status_code = 304
+    assert manager.refresh_config() is False
+    assert s.requests[1][1]['headers']['If-None-Match'] == '"e1"'
+    assert manager.config_etag == '"e1"'
+
+
+def test_refresh_config_download_failure_keeps_the_config(manager, red, monkeypatch):
+    previous_state(red)
+    monkeypatch.setattr(aprs2_config.requests, 'Session', lambda: FakeSession(exc=IOError("down")))
+    assert manager.refresh_config() is False
+    assert_previous_state_kept(red)
+
+
+# ---- the config thread ----
+
+def test_config_thread_refreshes_until_shutdown(manager, monkeypatch, caplog):
+    rounds = []
+    sleeps = []
+
+    def refresh():
+        rounds.append(1)
+        if len(rounds) == 1:
+            raise RuntimeError("portal exploded")
+
+    def sleep(seconds):
+        sleeps.append(seconds)
+        if len(sleeps) == 3:
+            manager.shutdown = True
+
+    monkeypatch.setattr(manager, 'refresh_config', refresh)
+    monkeypatch.setattr(aprs2_config.time, 'sleep', sleep)
+    manager.cfg_loop()
+    # the crash of the first round did not stop the thread
+    assert len(rounds) == 3
+    assert sleeps == [120, 120, 120]
+    assert "refresh_config crashed" in caplog.text
+
+
+def test_start_runs_the_config_thread(manager, monkeypatch):
+    ran = []
+    monkeypatch.setattr(manager, 'cfg_loop', lambda: ran.append(aprs2_config.threading.current_thread()))
+    manager.start()
+    manager.cfg_thread.join(5)
+    assert ran == [manager.cfg_thread]
+    assert manager.cfg_thread.daemon is True
+
+
+# ---- portal login, test set ----
+
+def test_login_connection_failure(manager, monkeypatch, caplog):
+    monkeypatch.setattr(aprs2_config.requests, 'Session', lambda: FakeSession(exc=IOError("down")))
+    assert manager.login('user', 'password') is None
+    assert "Portal login step 1" in caplog.text
+    assert 'password' not in caplog.text
+
+
+def test_login_refused(manager, monkeypatch, caplog):
+    monkeypatch.setattr(aprs2_config.requests, 'Session', lambda: FakeSession(status_code=503))
+    assert manager.login('user', 'password') is None
+    assert "Portal login step 1" in caplog.text
+
+
+def test_load_test_set(manager, red, monkeypatch):
+    monkeypatch.setattr(aprs2_config.time, 'time', lambda: 1000)
+    manager.test_load(None)
+    assert sorted(red.servers) == sorted(aprs2_config.test_setup)
+    assert red.servers['T2FINLAND'] == {'id': 'T2FINLAND', 'host': 'finland', 'ipv4': '85.188.1.32', 'ipv6': '2001:67c:15c:1::32'}
+    # one server is polled right away, the rest are spread over half a minute
+    assert red.pollq['T2BRAZIL'] == 0
+    assert all(1000 <= t <= 1030 for id, t in red.pollq.items() if id != 'T2BRAZIL')
+    assert sorted(red.pollq) == sorted(red.servers)
