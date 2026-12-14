@@ -849,14 +849,17 @@ class DNSDriver:
         
     def dns_pick_zone(self, fqdn):
         """
-        Figure out which zone to update, based on FQDN
+        Figure out which zone to update, based on FQDN: the longest of
+        the managed zones the name is in, so that a name in a subzone
+        goes in the subzone when its parent zone is managed, too.
         """
         
+        zone = None
         for z in self.dns_zones:
-            if fqdn.endswith('.' + z):
-                return z
+            if fqdn.endswith('.' + z) and (zone == None or len(z) > len(zone)):
+                zone = z
         
-        return None
+        return zone
     
     def dns_apply_zone_override(self, zone, fqdn):
         """

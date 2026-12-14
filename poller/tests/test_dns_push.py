@@ -94,6 +94,23 @@ def test_no_zones_configured_pushes_nothing(driver, fake_bind):
     assert driver.dns_push_attempts == 0 and driver.dns_update_cache == {}
 
 
+@pytest.mark.parametrize('zones', [
+    ['aprs2.net', 'sub.aprs2.net', 'aprs.is'],
+    ['sub.aprs2.net', 'aprs2.net', 'aprs.is'],
+    ['aprs.is', 'aprs2.net', 'sub.aprs2.net'],
+])
+def test_longest_matching_zone_is_picked(driver, zones):
+    driver.dns_zones = zones
+    assert driver.dns_pick_zone('rotate.aprs2.net') == 'aprs2.net'
+    assert driver.dns_pick_zone('rotate.sub.aprs2.net') == 'sub.aprs2.net'
+    assert driver.dns_pick_zone('a.b.sub.aprs2.net') == 'sub.aprs2.net'
+    assert driver.dns_pick_zone('xsub.aprs2.net') == 'aprs2.net'
+    assert driver.dns_pick_zone('rotate.aprs.is') == 'aprs.is'
+    assert driver.dns_pick_zone('rotate.example.org') is None
+    # the zone apex itself is not a name in the zone to update
+    assert driver.dns_pick_zone('aprs2.net') is None
+
+
 # ---- failure reporting ----
 
 def test_bind_connection_failure(driver, fake_bind):
