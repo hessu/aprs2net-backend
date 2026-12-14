@@ -98,6 +98,9 @@ DEFAULT_CONF = {
     'dns_ttl': '300',
 }
 
+def is_number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
 class DNSDriver:
     """
     aprs2.net DNS driver
@@ -276,7 +279,18 @@ class DNSDriver:
                 self.log.error("%s: JSON parsing failed: %r", url, e)
                 continue
             
-            self.check_returned_status(siteid, j, status_set)
+            # The poller's servers are collected in a set of their own
+            # first: whatever is wrong with the status of one poller, only
+            # that poller is left out, and all of it.
+            site_set = {}
+            try:
+                self.check_returned_status(siteid, j, site_set)
+            except Exception:
+                self.log.exception("%s: Processing of full status JSON failed, ignoring the poller", siteid)
+                continue
+            
+            for id in site_set:
+                status_set.setdefault(id, {}).update(site_set[id])
         
         return status_set
     
@@ -284,6 +298,10 @@ class DNSDriver:
         """
         Check if the returned full status set is any good
         """
+        
+        if not isinstance(j, dict):
+            self.log.error("%s: Full status JSON is not an object", siteid)
+            return
         
         if j.get('result') != 'full' and j.get('result') != 'ok':
             self.log.error("%s: Full status JSON does not have result: ok/full", siteid)
@@ -304,7 +322,8 @@ class DNSDriver:
         
         # Check that a good amount of servers in the set are OK,
         # discard the whole set if the poller itself is in trouble.
-        servers_ok = [s for s in servers if s.get('status') and s.get('status').get('status') == 'ok']
+        servers_ok = [s for s in servers if isinstance(s, dict)
+            and isinstance(s.get('status'), dict) and s.get('status').get('status') == 'ok']
         servers_ok_pct = 100.0 * len(servers_ok) / len(servers)
         self.log.info("%s: %d/%d (%.1f %%) servers OK", siteid, len(servers_ok), len(servers), servers_ok_pct)
         
@@ -321,18 +340,27 @@ class DNSDriver:
         Add a single returned server to current status set
         """
         
+        if not isinstance(s, dict):
+            self.log.error("%s: Server in set is not an object", siteid)
+            return
+        
         cfg = s.get('config')
         stat = s.get('status')
         
-        if cfg == None or stat == None:
+        if not isinstance(cfg, dict) or not isinstance(stat, dict):
             self.log.error("%s: Server in set, with config or status missing", siteid)
             return
         
         id = cfg.get('id')
         last_test = stat.get('last_test')
         
-        if id == None or last_test == None:
+        if not isinstance(id, str) or not is_number(last_test):
             self.log.error("%s: Server in set, with id or last_test missing", siteid)
+            return
+        
+        problem = self.returned_status_problem(stat)
+        if problem:
+            self.log.error("%s: [%s] unusable status: %s", siteid, id, problem)
             return
         
         # the testing result must be quite recent to be useful
@@ -347,6 +375,32 @@ class DNSDriver:
             set = status_set[id] = {}
         
         set[siteid] = stat
+    
+    def returned_status_problem(self, stat):
+        """
+        Check that the status a poller returned for a server has the
+        shape merge_status() expects. Returns a description of what is
+        wrong with it, or None if it is usable.
+        """
+        props = stat.get('props')
+        if props != None:
+            if not isinstance(props, dict):
+                return "props is not an object"
+            if 'score' in props and not is_number(props['score']):
+                return "score is not a number"
+            if props.get('fullfeed_score') != None and not is_number(props['fullfeed_score']):
+                return "fullfeed_score is not a number"
+            if 'scorebase' in props and not isinstance(props['scorebase'], dict):
+                return "scorebase is not an object"
+        
+        errors = stat.get('errors', [])
+        if not isinstance(errors, list):
+            return "errors is not a list"
+        for e in errors:
+            if not isinstance(e, list) or len(e) != 2 or not isinstance(e[0], str):
+                return "errors has an entry which is not a [code, message] pair"
+        
+        return None
     
     def merge_status(self, servers, status_set):
         """

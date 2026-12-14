@@ -93,6 +93,35 @@ def test_broken_poller_is_skipped(full_driver, pollers, status_code, body):
     assert all(list(sites) == [SITE2] for sites in status_set.values())
 
 
+@pytest.mark.parametrize('body', [
+    [full(GOOD)],
+    None,
+    'full',
+    42,
+], ids=['list', 'null', 'string', 'number'])
+def test_poller_returning_json_of_wrong_shape_is_skipped(full_driver, pollers, body):
+    pollers.answer('http://poll1.example.com/api/full', body)
+    pollers.answer('http://poll2.example.com/api/full', full(GOOD))
+    status_set = full_driver.fetch_full_status()
+    assert sorted(status_set) == ['T2A', 'T2B', 'T2C']
+    assert all(list(sites) == [SITE2] for sites in status_set.values())
+
+
+def test_poller_whose_status_crashes_the_checks_is_left_out_whole(full_driver, pollers, monkeypatch):
+    pollers.answer('http://poll1.example.com/api/full', full(GOOD))
+    pollers.answer('http://poll2.example.com/api/full', full(GOOD))
+    add = full_driver.add_returned_server
+    def crashing_add(siteid, s, status_set):
+        # the first poller's set breaks after its first server went in
+        if siteid == SITE1 and s['config']['id'] == 'T2B':
+            raise RuntimeError("boom")
+        add(siteid, s, status_set)
+    monkeypatch.setattr(full_driver, 'add_returned_server', crashing_add)
+    status_set = full_driver.fetch_full_status()
+    assert sorted(status_set) == ['T2A', 'T2B', 'T2C']
+    assert all(list(sites) == [SITE2] for sites in status_set.values())
+
+
 def test_no_pollers_reachable(full_driver, pollers):
     pollers.answer('http://poll1.example.com/api/full', IOError("down"))
     pollers.answer('http://poll2.example.com/api/full', IOError("down"))
@@ -138,10 +167,25 @@ def test_unusable_servers_in_a_good_set_are_left_out(full_driver):
         # a test result older than max_test_result_age says nothing of the present
         polled('T2OLD', age=661),
         polled('T2RECENT', age=650),
+        # valid JSON of the wrong shape, which would break the merging
+        'T2STRING',
+        None,
+        {'config': 'T2CFGSTR', 'status': {'status': 'ok', 'last_test': time.time()}},
+        {'config': {'id': 'T2STATSTR'}, 'status': 'ok'},
+        {'config': {'id': 'T2TESTSTR'}, 'status': {'status': 'ok', 'last_test': 'now'}},
+        {'config': {'id': 'T2PROPS'}, 'status': {'status': 'ok', 'last_test': time.time(), 'props': [1]}},
+        polled('T2SCORE', score='12.5'),
+        polled('T2FFSCORE', fullfeed_score='12.5'),
+        polled('T2SCOREBASE', score=12.5, scorebase=[1, 2]),
+        {'config': {'id': 'T2ERRORS'}, 'status': {'status': 'fail', 'last_test': time.time(), 'errors': 'broken'}},
+        {'config': {'id': 'T2ERRPAIR'}, 'status': {'status': 'fail', 'last_test': time.time(), 'errors': [['a', 'b', 'c']]}},
+        # props may be null, and the errors a list of pairs
+        {'config': {'id': 'T2NULLPROPS'}, 'status': {'status': 'fail', 'last_test': time.time(),
+            'props': None, 'errors': [['crash', 'Poller crashed']]}},
     ]
     status_set = {}
     full_driver.check_returned_status(SITE1, full(servers), status_set)
-    assert sorted(status_set) == ['T2A', 'T2B', 'T2C', 'T2OK', 'T2RECENT']
+    assert sorted(status_set) == ['T2A', 'T2B', 'T2C', 'T2NULLPROPS', 'T2OK', 'T2RECENT']
 
 
 # ---- merging ----
