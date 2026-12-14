@@ -424,7 +424,7 @@ class DNSDriver:
             merged_scorebase = {}
             avg_scorebase = {}
             
-            props_any = None # we accept the properties with the latest timestamp
+            props_any = None # the properties with the latest timestamp, unless better ones are picked below
             
             for site in status_set[id]:
                 stat = status_set[id][site]
@@ -482,9 +482,20 @@ class DNSDriver:
                 'c_res': len(status_set[id])
             }
             
+            # A server which is OK gets its properties from the latest
+            # poll which found it OK. The latest poll of all may be a
+            # failed one, from the minority of the pollers: its properties
+            # lack the load and the HTTP submit result, which would drop
+            # the server from its rotates, and its client counts from
+            # the statistics.
+            props_stat = latest_ok if status == 'ok' else latest
+            if props_stat:
+                if 'props' in props_stat:
+                    m['props'] = props_stat.get('props')
+                if props_stat.get('props'):
+                    props_any = props_stat.get('props')
+            
             if latest:
-                if 'props' in latest:
-                    m['props'] = latest.get('props')
                 m['last_test'] = latest.get('last_test')
             
             if not 'props' in m and props_any != None:

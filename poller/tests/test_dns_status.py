@@ -398,6 +398,39 @@ def test_is2_verdicts(full_driver, sites, is2, fullfeed_is2):
     assert m['props']['fullfeed_is2'] == (fullfeed_is2 == 'ok')
 
 
+def test_props_of_an_ok_server_come_from_the_latest_ok_result(full_driver, graphite):
+    # The latest result is a failed one, from the minority of the pollers:
+    # the HTTP status page did not answer, so there is no load or client count.
+    m = merge_one(full_driver, {
+        SITE1: stat(last_test=1000, score=100, clients=10, worst_load=20),
+        SITE2: stat(last_test=1010, score=200, clients=20, worst_load=30, **{'submit-http-8080-ipv4': 0.1}),
+        SITE3: stat('fail', last_test=1020, score=1000, ping_loss=0.0),
+    }, server={'id': 'T2X'})
+    assert m['status'] == 'ok' and m['c'] == '2/3'
+    # the time of the latest test is that of the latest result, whatever it was
+    assert m['last_test'] == 1020
+    assert m['props']['clients'] == 20
+    assert m['props']['worst_load'] == 30
+    assert m['props']['submit-http-8080-ipv4'] == 0.1
+    assert 'ping_loss' not in m['props']
+    # the score is still the mean of them all
+    assert m['score'] == pytest.approx(1300 / 3)
+    assert m['props']['score'] == m['score']
+    assert graphite.sent['server.T2X.clients'] == 20
+    assert graphite.sent['server.T2X.worst_load'] == 30
+
+
+def test_props_of_a_failed_server_come_from_the_latest_result(full_driver):
+    m = merge_one(full_driver, {
+        SITE1: stat(last_test=1020, score=100, clients=10),
+        SITE2: stat('fail', last_test=1000, score=1000, clients=20),
+        SITE3: stat('fail', last_test=1010, score=1000, clients=30),
+    })
+    assert m['status'] == 'fail'
+    assert m['last_test'] == 1020
+    assert m['props']['clients'] == 10
+
+
 # -- metrics --
 
 def test_metrics_are_sent(full_driver, graphite):
