@@ -278,6 +278,68 @@ def test_cf_other_exceptions_are_failures_too(cloudflare, method):
         assert cloudflare.dns_push('hb', 'aprs.is', CF_NAME, txt='new', ttl=60) is False
 
 
+# ---- cloudflare TTL ----
+
+def test_cf_new_records_get_the_ttl(cloudflare):
+    assert cloudflare.dns_push('x', 'aprs.is', 'rot.aprs.is', v4_addrs=['1.1.1.1'], v6_addrs=['2001:db8::1'], ttl=600) is True
+    assert [c[-1]['ttl'] for c in cloudflare.api.calls] == [600, 600]
+
+    cloudflare.api.calls.clear()
+    assert cloudflare.dns_push('x', 'aprs.is', 'other.aprs.is', cname='rotate.aprs2.net', ttl=600) is True
+    assert cloudflare.api.calls == [('post', {'name': 'other', 'type': 'CNAME', 'content': 'rotate.aprs2.net',
+        'comment': 'aprs2-dynamic', 'ttl': 600})]
+
+
+def test_cf_no_ttl_given_leaves_ttl_out(cloudflare):
+    cloudflare.api.records = [{'id': 'r1', 'name': 'rot.aprs.is', 'type': 'A', 'content': '1.1.1.1', 'ttl': 1}]
+    assert cloudflare.dns_push('x', 'aprs.is', 'rot.aprs.is', v4_addrs=['1.1.1.1', '2.2.2.2']) is True
+    assert cloudflare.api.calls == [('post', {'name': 'rot', 'type': 'A', 'content': '2.2.2.2', 'comment': 'aprs2-dynamic'})]
+
+
+def test_cf_existing_records_with_wrong_ttl_are_updated(cloudflare):
+    cloudflare.api.records = [
+        {'id': 'r1', 'name': 'rot.aprs.is', 'type': 'A', 'content': '1.1.1.1', 'ttl': 1},
+        {'id': 'r2', 'name': 'rot.aprs.is', 'type': 'A', 'content': '2.2.2.2', 'ttl': 600},
+        {'id': 'r3', 'name': 'rot.aprs.is', 'type': 'AAAA', 'content': '2001:db8::1', 'ttl': 1},
+    ]
+    assert cloudflare.dns_push('x', 'aprs.is', 'rot.aprs.is', v4_addrs=['1.1.1.1', '2.2.2.2'], v6_addrs=['2001:db8::1'], ttl=600) is True
+    assert cloudflare.api.calls == [
+        ('put', 'r1', {'name': 'rot', 'type': 'A', 'content': '1.1.1.1', 'comment': 'aprs2-dynamic', 'ttl': 600}),
+        ('put', 'r3', {'name': 'rot', 'type': 'AAAA', 'content': '2001:db8::1', 'comment': 'aprs2-dynamic', 'ttl': 600}),
+    ]
+
+
+def test_cf_existing_cname_with_wrong_ttl_is_updated(cloudflare):
+    cloudflare.api.records = [{'id': 'r1', 'name': 'x.aprs.is', 'type': 'CNAME', 'content': 'rotate.aprs2.net', 'ttl': 1}]
+    assert cloudflare.dns_push('x', 'aprs.is', 'x.aprs.is', cname='rotate.aprs2.net', ttl=600) is True
+    assert cloudflare.api.calls == [
+        ('put', 'r1', {'name': 'x', 'type': 'CNAME', 'content': 'rotate.aprs2.net', 'comment': 'aprs2-dynamic', 'ttl': 600}),
+    ]
+
+    cloudflare.api.records[0]['ttl'] = 600
+    cloudflare.api.calls.clear()
+    assert cloudflare.dns_push('x', 'aprs.is', 'x.aprs.is', cname='rotate.aprs2.net', ttl=600) is True
+    assert cloudflare.api.calls == []
+
+
+def test_cf_ttl_update_failure_is_reported(cloudflare):
+    cloudflare.api.records = [{'id': 'r1', 'name': 'rot.aprs.is', 'type': 'A', 'content': '1.1.1.1', 'ttl': 1}]
+    cloudflare.api.fail = {'put'}
+    assert cloudflare.dns_push('x', 'aprs.is', 'rot.aprs.is', v4_addrs=['1.1.1.1'], ttl=600) is False
+
+
+def test_driver_passes_dns_ttl_to_cloudflare(driver, fake_bind):
+    seen = []
+    class CF:
+        def dns_push(self, logid, zone, fqdn, v4_addrs=[], v6_addrs=[], cname=None, txt=None, ttl=None):
+            seen.append(ttl)
+            return True
+    driver.dns_cloudflare = CF()
+    driver.dns_push('x', 'rotate.aprs2.net', ['5.6.7.8'])
+    driver.dns_push('x', 'host.aprs2.net', cname='rotate.aprs2.net')
+    assert seen == [600, 600]
+
+
 def test_cf_unknown_zone_is_a_failure(cloudflare):
     assert cloudflare.dns_push('x', 'nope.example', 'a.nope.example', v4_addrs=['1.1.1.1']) is False
     assert cloudflare.api.calls == []
