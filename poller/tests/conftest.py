@@ -115,9 +115,12 @@ class FakeCFRecords:
         self.records = []
         self.calls = []
         self.fail = set()    # method names which should raise
+        self.fail_exc = None # raise this instead of a CloudFlareAPIError
 
     def _check(self, name):
         if name in self.fail:
+            if self.fail_exc is not None:
+                raise self.fail_exc
             import CloudFlare
             raise CloudFlare.exceptions.CloudFlareAPIError(1000, 'simulated failure')
 

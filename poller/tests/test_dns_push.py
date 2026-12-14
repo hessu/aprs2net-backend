@@ -243,6 +243,41 @@ def test_cf_api_errors_are_reported(cloudflare):
     assert cloudflare.dns_push('x', 'aprs.is', CF_NAME, v4_addrs=['8.8.8.8']) is False
 
 
+@pytest.mark.parametrize('method', ['get', 'put', 'post', 'delete'])
+def test_cf_other_exceptions_are_failures_too(cloudflare, method):
+    # Older client versions let a requests HTTPError through for a 5xx
+    # response, instead of raising a CloudFlareAPIError. This must be a
+    # failed push, not a crash.
+    import requests
+    cloudflare.api.fail = {method}
+    cloudflare.api.fail_exc = requests.exceptions.HTTPError("529 Server Error: <none> for url: https://api.example/")
+
+    # A push with one record to replace and others to delete
+    cloudflare.api.records = [
+        {'id': 'r1', 'name': CF_NAME, 'type': 'A', 'content': '9.9.9.9'},
+        {'id': 'r2', 'name': CF_NAME, 'type': 'A', 'content': '9.9.9.8'},
+        {'id': 'r3', 'name': CF_NAME, 'type': 'AAAA', 'content': '2001:db8::9'},
+    ]
+    if method != 'post':
+        assert cloudflare.dns_push('x', 'aprs.is', CF_NAME, v4_addrs=['8.8.8.8']) is False
+    # Pushes creating new records
+    cloudflare.api.records = []
+    if method in ('get', 'post'):
+        assert cloudflare.dns_push('x', 'aprs.is', CF_NAME, v4_addrs=['8.8.8.8']) is False
+        assert cloudflare.dns_push('x', 'aprs.is', CF_NAME, cname='rotate.aprs2.net') is False
+        assert cloudflare.dns_push('hb', 'aprs.is', CF_NAME, txt='new', ttl=60) is False
+
+    # CNAME and TXT replacing old records
+    old = [
+        {'id': 'r1', 'name': CF_NAME, 'type': 'A', 'content': '9.9.9.9'},
+        {'id': 'r2', 'name': CF_NAME, 'type': 'A', 'content': '9.9.9.8'},
+    ]
+    cloudflare.api.records = list(old)
+    if method != 'post':
+        assert cloudflare.dns_push('x', 'aprs.is', CF_NAME, cname='rotate.aprs2.net') is False
+        assert cloudflare.dns_push('hb', 'aprs.is', CF_NAME, txt='new', ttl=60) is False
+
+
 def test_cf_unknown_zone_is_a_failure(cloudflare):
     assert cloudflare.dns_push('x', 'nope.example', 'a.nope.example', v4_addrs=['1.1.1.1']) is False
     assert cloudflare.api.calls == []

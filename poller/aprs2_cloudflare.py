@@ -19,6 +19,17 @@ class TimeoutSession(requests.Session):
             kwargs['timeout'] = CF_REQUEST_TIMEOUT
         return super().request(method, url, **kwargs)
 
+def api_error_str(e):
+    """
+    Describe a failed API call for the log. Any exception counts as a failed
+    call, not only CloudFlareAPIError: depending on its version, the client
+    lets others through, such as a requests HTTPError for a 5xx response.
+    A failed API call must never take the DNS driver down.
+    """
+    if isinstance(e, CloudFlare.exceptions.CloudFlareAPIError):
+        return "%d %s" % (int(e), e)
+    return repr(e)
+
 class aprs2cf:
     def __init__(self, log, token, zones):
         self.log = log
@@ -69,8 +80,8 @@ class aprs2cf:
         old_records = []
         try:
             old_records = self.cf.zones.dns_records.get(zone_id, params={"name": fqdn_query})
-        except CloudFlare.exceptions.CloudFlareAPIError as e:
-            self.log.error("Failed to fetch existing CF DNS record %s: %d %s", name, e, e)
+        except Exception as e:
+            self.log.error("Failed to fetch existing CF DNS record %s: %s", name, api_error_str(e))
             return False
 
         self.log.info("Existing record: %r", old_records)
@@ -136,22 +147,22 @@ class aprs2cf:
                 for rec in old_records[1:]:
                     try:
                         r = self.cf.zones.dns_records.delete(zone_id, rec['id'])
-                    except CloudFlare.exceptions.CloudFlareAPIError as e:
-                        self.log.error("Failed to delete CF DNS record %s %s %s: %d %s", fqdn_query, rec['type'], rec['content'], e, e)
+                    except Exception as e:
+                        self.log.error("Failed to delete CF DNS record %s %s %s: %s", fqdn_query, rec['type'], rec['content'], api_error_str(e))
                         self.push_errors += 1
             if old_records:
                 self.log.info("%s: replacing id %s with CNAME %r", fqdn_query, old_records[0]['id'], record_required)
                 try:
                     r = self.cf.zones.dns_records.put(zone_id, old_records[0]['id'], data=record_required)
-                except CloudFlare.exceptions.CloudFlareAPIError as e:
-                    self.log.error("Failed to replace record CF DNS %s with CNAME %s: %d %s", fqdn_query, cname, e, e)
+                except Exception as e:
+                    self.log.error("Failed to replace record CF DNS %s with CNAME %s: %s", fqdn_query, cname, api_error_str(e))
                     self.push_errors += 1
             else:
                 self.log.info("%s: inserting CNAME %r", fqdn_query, record_required)
                 try:
                     r = self.cf.zones.dns_records.post(zone_id, data=record_required)
-                except CloudFlare.exceptions.CloudFlareAPIError as e:
-                    self.log.error("Failed to create record CF DNS %s CNAME %s: %d %s", fqdn_query, cname, e, e)
+                except Exception as e:
+                    self.log.error("Failed to create record CF DNS %s CNAME %s: %s", fqdn_query, cname, api_error_str(e))
                     self.push_errors += 1
             return self.push_errors == 0
 
@@ -165,23 +176,23 @@ class aprs2cf:
                 self.log.info("%s: replacing id %s with %r", fqdn_query, id_to_replace, record)
                 try:
                     r = self.cf.zones.dns_records.put(zone_id, id_to_replace, data=record)
-                except CloudFlare.exceptions.CloudFlareAPIError as e:
-                    self.log.error("Failed to replace record CF DNS %s: %d %s", fqdn_query, e, e)
+                except Exception as e:
+                    self.log.error("Failed to replace record CF DNS %s: %s", fqdn_query, api_error_str(e))
                     self.push_errors += 1
             else:
                 self.log.info("%s: inserting %r", fqdn_query, record)
                 try:
                     r = self.cf.zones.dns_records.post(zone_id, data=record)
-                except CloudFlare.exceptions.CloudFlareAPIError as e:
-                    self.log.error("Failed to create record CF DNS %s: %d %s", fqdn_query, e, e)
+                except Exception as e:
+                    self.log.error("Failed to create record CF DNS %s: %s", fqdn_query, api_error_str(e))
                     self.push_errors += 1
         
         for record_id in ids_to_delete:
             self.log.info("%s: deleting %r", fqdn_query, record_id)
             try:
                 r = self.cf.zones.dns_records.delete(zone_id, record_id)
-            except CloudFlare.exceptions.CloudFlareAPIError as e:
-                self.log.error("Failed to delete CF DNS record %s %s: %d %s", fqdn_query, record_id, e, e)
+            except Exception as e:
+                self.log.error("Failed to delete CF DNS record %s %s: %s", fqdn_query, record_id, api_error_str(e))
                 self.push_errors += 1
         
         return self.push_errors == 0
@@ -205,16 +216,16 @@ class aprs2cf:
             self.log.info("%s: replacing id %s with TXT %r", fqdn_query, keep_id, txt)
             try:
                 r = self.cf.zones.dns_records.put(zone_id, keep_id, data=record)
-            except CloudFlare.exceptions.CloudFlareAPIError as e:
-                self.log.error("Failed to replace record CF DNS %s with TXT: %d %s", fqdn_query, e, e)
+            except Exception as e:
+                self.log.error("Failed to replace record CF DNS %s with TXT: %s", fqdn_query, api_error_str(e))
                 self.push_errors += 1
                 return
         else:
             self.log.info("%s: inserting TXT %r", fqdn_query, txt)
             try:
                 r = self.cf.zones.dns_records.post(zone_id, data=record)
-            except CloudFlare.exceptions.CloudFlareAPIError as e:
-                self.log.error("Failed to create record CF DNS %s TXT: %d %s", fqdn_query, e, e)
+            except Exception as e:
+                self.log.error("Failed to create record CF DNS %s TXT: %s", fqdn_query, api_error_str(e))
                 self.push_errors += 1
             return
         
@@ -224,8 +235,8 @@ class aprs2cf:
             self.log.info("%s: deleting %s %s %r", fqdn_query, rec['id'], rec['type'], rec['content'])
             try:
                 r = self.cf.zones.dns_records.delete(zone_id, rec['id'])
-            except CloudFlare.exceptions.CloudFlareAPIError as e:
-                self.log.error("Failed to delete CF DNS record %s %s %s: %d %s", fqdn_query, rec['type'], rec['content'], e, e)
+            except Exception as e:
+                self.log.error("Failed to delete CF DNS record %s %s %s: %s", fqdn_query, rec['type'], rec['content'], api_error_str(e))
                 self.push_errors += 1
 
 
