@@ -422,7 +422,6 @@ class DNSDriver:
             latest = None
             
             merged_scorebase = {}
-            avg_scorebase = {}
             
             props_any = None # the properties with the latest timestamp, unless better ones are picked below
             
@@ -453,9 +452,6 @@ class DNSDriver:
                     scores.append(props['score'])
                     score_sum += props['score']
                     if 'scorebase' in props:
-                        sb = props['scorebase']
-                        for k in sb:
-                            avg_scorebase[k] = avg_scorebase[k] + sb[k] if (k in avg_scorebase) else sb[k]
                         merged_scorebase[site] = props['scorebase']
                 
                 if props and props.get('fullfeed') and props.get('fullfeed_score') != None:
