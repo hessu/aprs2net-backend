@@ -675,3 +675,51 @@ def test_poll_main_tries_cached_software_type_first(poll, monkeypatch):
     poll.poll_main()
     assert order[0] == 'aprsc'
     assert poll.errors[-1][0] == 'web-undetermined'
+
+
+#
+# ping
+#
+
+PING_OUTPUT = """PING 192.0.2.1 (192.0.2.1) 56(84) bytes of data.
+64 bytes from 192.0.2.1: icmp_seq=1 ttl=57 time=40.9 ms
+
+--- 192.0.2.1 ping statistics ---
+30 packets transmitted, %d received, %s%% packet loss, time 29041ms
+rtt min/avg/max/mdev = 40.864/41.011/41.150/0.106 ms
+"""
+
+PING_OUTPUT_ALL_LOST = """PING 192.0.2.1 (192.0.2.1) 56(84) bytes of data.
+
+--- 192.0.2.1 ping statistics ---
+30 packets transmitted, 0 received, 100% packet loss, time 29695ms
+
+"""
+
+def fake_ping(monkeypatch, output):
+    class FakePopen:
+        def __init__(self, *args, **kwargs):
+            pass
+        def communicate(self):
+            return (output.encode('UTF-8'), None)
+    monkeypatch.setattr(aprs2_poll, 'Popen', FakePopen)
+
+@pytest.mark.parametrize('received, loss_s, loss', [
+    (30, '0', 0.0),
+    (27, '10', 10.0),
+    # iputils prints the loss with %g: a fraction, when it is not a whole number
+    (29, '3.33333', 3.33333),
+    (10, '66.6667', 66.6667),
+])
+def test_ping_loss(poll, monkeypatch, received, loss_s, loss):
+    fake_ping(monkeypatch, PING_OUTPUT % (received, loss_s))
+    poll.ping()
+    p = poll.properties
+    assert p['ping_loss'] == loss
+    assert p['ping_rtt_avg'] == 41.011 and p['ping_rtt_max'] == 41.150
+
+def test_ping_all_lost(poll, monkeypatch):
+    fake_ping(monkeypatch, PING_OUTPUT_ALL_LOST)
+    poll.ping()
+    assert poll.properties['ping_loss'] == 100.0
+    assert 'ping_rtt_avg' not in poll.properties

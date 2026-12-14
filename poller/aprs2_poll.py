@@ -1255,7 +1255,8 @@ class Poll:
             self.log.error("Ping %s failed: %s", self.server['ipv4'], ",".join(lines))
             return False
         
-        m = re.search(r", (\d+)% packet loss,", lines[-3])
+        # newer iputils prints a fractional loss: "3.33333% packet loss"
+        m = re.search(r", (\d+(?:\.\d+)?)% packet loss,", lines[-3])
         if not m:
             self.log.error("Ping %s failed: %s", self.server['ipv4'], ",".join(lines))
             return False
