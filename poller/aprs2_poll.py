@@ -350,8 +350,7 @@ class Poll:
             return None
         
         if "javAPRSSrvr 3." not in d and "Pete Loveall AE5PL" not in d:
-            self.log.info("%s: HTML does not mention javAPRSSrvr 3 or Pete", self.id)
-            return False
+            return self.error('web-undetermined', "%s: HTTP status page 14501 /: No Server header, and the page does not look like javAPRSSrvr 3.x (HTTP status %d)" % (self.id, r.status_code))
         
         self.score.http_status_t = t_dur
         
@@ -448,7 +447,7 @@ class Poll:
         self.log.debug("%s: HTTP GET /detail.xml returned: %r", self.id, r.status_code)
         
         if r.status_code != 200:
-            return False
+            return self.error('web-http-fail', "%s: HTTP status page 14501 /detail.xml: HTTP status %d" % (self.id, r.status_code))
         
         t_end = time.time()
         t_dur = t_end - t_start
@@ -653,7 +652,7 @@ class Poll:
             return None
             
         if r.status_code != 200:
-            return False
+            return self.error('web-http-fail', "%s: HTTP status page 14501 /status.json: HTTP status %d" % (self.id, r.status_code))
         
         t_end = time.time()
         t_dur = t_end - t_start

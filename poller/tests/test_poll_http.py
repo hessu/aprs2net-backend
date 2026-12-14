@@ -75,7 +75,7 @@ def test_poll_aprsc_measures_the_clock_over_the_request(poll, http, monkeypatch)
 @pytest.mark.parametrize('status_code, body, result, error', [
     # not aprsc, but may be something else
     (404, b'', None, None),
-    (500, b'', False, None),
+    (500, b'', False, 'web-http-fail'),
     (200, b'<html>', False, 'web-json-fail'),
     (200, b'{}', False, 'web-parse-fail'),
 ])
@@ -119,11 +119,16 @@ def test_poll_javaprssrvr4(poll, http):
     assert poll.score.http_status_t >= 0
 
 
-@pytest.mark.parametrize('status_code, result', [(404, None), (500, False), (403, False)])
-def test_poll_javaprssrvr4_failures(poll, http, status_code, result):
+@pytest.mark.parametrize('status_code, result, errors', [
+    # not javAPRSSrvr 4, but may be something else
+    (404, None, []),
+    (500, False, [['web-http-fail', 'T2TEST: HTTP status page 14501 /detail.xml: HTTP status 500']]),
+    (403, False, [['web-http-fail', 'T2TEST: HTTP status page 14501 /detail.xml: HTTP status 403']]),
+])
+def test_poll_javaprssrvr4_failures(poll, http, status_code, result, errors):
     http.answer(STATUS + 'detail.xml', status_code, JAVAP4_XML)
     assert poll.poll_javaprssrvr4() is result
-    assert poll.errors == []
+    assert poll.errors == errors
     assert poll.properties == {}
 
 
@@ -208,6 +213,8 @@ def test_poll_javaprssrvr3_other_server_software(poll, http):
 def test_poll_javaprssrvr3_unknown_page(poll, http):
     http.answer(STATUS, body='<html>It works!</html>')
     assert poll.poll_javaprssrvr3() is False
+    # a failed server always has a reason
+    assert [e[0] for e in poll.errors] == ['web-undetermined']
 
 
 def test_poll_javaprssrvr3_connection_error(poll, http):
@@ -423,7 +430,8 @@ def test_server_of_unknown_software(poll, aprsc_server, http):
 
 def test_broken_status_page_ends_the_poll(poll, aprsc_server, http):
     http.answer(STATUS + 'status.json', 500)
-    assert failed(poll) == []
+    assert failed(poll) == ['web-http-fail']
+    assert poll.errors[0][1] == 'T2TEST: HTTP status page 14501 /status.json: HTTP status 500'
     assert [c[0] for c in http.calls] == [STATUS, STATUS + 'status.json']
 
 
