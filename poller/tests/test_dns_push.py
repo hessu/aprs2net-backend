@@ -278,6 +278,20 @@ def test_cf_other_exceptions_are_failures_too(cloudflare, method):
         assert cloudflare.dns_push('hb', 'aprs.is', CF_NAME, txt='new', ttl=60) is False
 
 
+def test_cf_no_records_wanted_deletes_the_name(cloudflare):
+    cloudflare.api.records = [
+        {'id': 'r1', 'name': 'hub.aprs.is', 'type': 'A', 'content': '1.1.1.1'},
+        {'id': 'r2', 'name': 'hub.aprs.is', 'type': 'AAAA', 'content': '2001:db8::1'},
+    ]
+    assert cloudflare.dns_push('x', 'aprs.is', 'hub.aprs.is', ttl=300) is True
+    assert sorted(cloudflare.api.calls) == [('delete', 'r1'), ('delete', 'r2')]
+
+    cloudflare.api.calls.clear()
+    cloudflare.api.records = [{'id': 'r3', 'name': 'hub.aprs.is', 'type': 'CNAME', 'content': 'rotate.aprs2.net'}]
+    assert cloudflare.dns_push('x', 'aprs.is', 'hub.aprs.is', ttl=300) is True
+    assert cloudflare.api.calls == [('delete', 'r3')]
+
+
 # ---- cloudflare TTL ----
 
 def test_cf_new_records_get_the_ttl(cloudflare):

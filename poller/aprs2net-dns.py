@@ -796,6 +796,8 @@ class DNSDriver:
         names = {}
         # Which FQDNs should go in DNS, with CNAME pointing to rotate
         names_cnamed = {}
+        # Which FQDNs should be removed from DNS
+        names_deleted = {}
         
         for s in servers:
             serv = servers[s]
@@ -804,7 +806,14 @@ class DNSDriver:
             # TODO - use correct domain part!
             fqdn = serv.get('host') + '.' + serv.get('domain', '.')
             
-            if (serv.get('out_of_service') or serv.get('deleted') or merged_status.get(s, {}).get('status') != 'ok') and 'hubs.aprs2.net' not in serv.get('member'):
+            # Hubs are not pointed to the rotate when they are out of service
+            # or failing: the servers connecting to a hub by its name would
+            # end up on some other server. A deleted hub is removed from DNS.
+            is_hub = 'hubs.aprs2.net' in serv.get('member')
+            
+            if is_hub and serv.get('deleted'):
+                names_deleted[fqdn] = 1
+            elif (serv.get('out_of_service') or serv.get('deleted') or merged_status.get(s, {}).get('status') != 'ok') and not is_hub:
                 names_cnamed[fqdn] = 1
                 if fqdn.startswith('t2poll'):
                     self.log.error('Oops, marking %s CNAMED: %r', fqdn, serv)
@@ -827,6 +836,12 @@ class DNSDriver:
                     self.log.error('Oops, trying to do a CNAME for a t2poll server!')
                 else:
                     self.dns_push(fqdn, fqdn, cname=self.master_rotate)
+        
+        # Remove the names of deleted hubs, unless another server uses the name
+        for fqdn in names_deleted:
+            if fqdn not in names and fqdn not in names_cnamed:
+                # no addresses and no CNAME: the name's records are deleted
+                self.dns_push(fqdn, fqdn)
         
     def dns_pick_zone(self, fqdn):
         """

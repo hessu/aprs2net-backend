@@ -169,6 +169,92 @@ def test_round_without_any_poller_status_does_nothing(round_driver):
     assert round_driver.failover.heartbeats == []
 
 
+# ---- individual server names ----
+
+def host_pushes(driver, servers, status):
+    """Run update_dns_hosts, returning what was pushed for each name."""
+    driver.master_rotate = 'rotate.aprs2.net'
+    pushed = {}
+    def dns_push(logid, fqdn, v4_addrs=[], v6_addrs=[], cname=None):
+        assert fqdn not in pushed
+        pushed[fqdn] = ('CNAME', cname) if cname else (v4_addrs, v6_addrs)
+    driver.dns_push = dns_push
+    driver.update_dns_hosts(servers, status)
+    return pushed
+
+
+def host(name, member, **kw):
+    d = {'host': name, 'domain': 'aprs2.net', 'ipv4': '10.0.0.1', 'ipv6': '2001:db8::1', 'member': member}
+    d.update(kw)
+    return d
+
+OK = {'status': 'ok'}
+FAIL = {'status': 'fail'}
+ROT = ['rotate.aprs2.net']
+HUB = ['hubs.aprs2.net']
+ADDRS = (['10.0.0.1'], ['2001:db8::1'])
+TO_ROTATE = ('CNAME', 'rotate.aprs2.net')
+
+
+def test_server_names(driver):
+    servers = {
+        'T2OK': host('ok', ROT),
+        'T2FAIL': host('fail', ROT),
+        'T2NOSTATUS': host('nostatus', ROT),
+        'T2OOS': host('oos', ROT, out_of_service=True),
+        'T2DEL': host('del', ROT, deleted=True),
+    }
+    status = {'T2OK': OK, 'T2FAIL': FAIL, 'T2OOS': OK, 'T2DEL': OK}
+    assert host_pushes(driver, servers, status) == {
+        'ok.aprs2.net': ADDRS,
+        'fail.aprs2.net': TO_ROTATE,
+        'nostatus.aprs2.net': TO_ROTATE,
+        'oos.aprs2.net': TO_ROTATE,
+        'del.aprs2.net': TO_ROTATE,
+    }
+
+
+def test_hub_names_are_never_pointed_to_the_rotate(driver):
+    servers = {
+        'T2HUBOK': host('hubok', HUB),
+        'T2HUBFAIL': host('hubfail', HUB),
+        'T2HUBOOS': host('huboos', HUB, out_of_service=True),
+    }
+    status = {'T2HUBOK': OK, 'T2HUBFAIL': FAIL, 'T2HUBOOS': FAIL}
+    assert host_pushes(driver, servers, status) == {
+        'hubok.aprs2.net': ADDRS,
+        'hubfail.aprs2.net': ADDRS,
+        'huboos.aprs2.net': ADDRS,
+    }
+
+
+@pytest.mark.parametrize('status', [OK, FAIL, None])
+def test_deleted_hub_is_removed_from_dns(driver, status):
+    servers = {'T2HUBDEL': host('hubdel', HUB + ROT, deleted=True)}
+    merged = {'T2HUBDEL': status} if status else {}
+    # no addresses, no CNAME: the name is deleted
+    assert host_pushes(driver, servers, merged) == {'hubdel.aprs2.net': ([], [])}
+
+
+def test_deleted_hub_name_in_use_by_another_server_is_kept(driver):
+    servers = {
+        'T2HUBOLD': host('hub', HUB, deleted=True),
+        'T2HUBNEW': host('hub', HUB, ipv4='10.0.0.2', ipv6=None),
+    }
+    assert host_pushes(driver, servers, {'T2HUBNEW': OK}) == {'hub.aprs2.net': (['10.0.0.2'], [])}
+
+
+def test_deleting_a_name_on_bind(driver, fake_bind):
+    import dns.rdatatype
+    assert driver.dns_push('x', 'hubdel.aprs2.net') is True
+    update = fake_bind.sent[0]
+    # only the deletion of the name's records, nothing added
+    assert [(str(r.name), r.rdtype, len(r)) for r in update.update] == [('hubdel.aprs2.net.', dns.rdatatype.ANY, 0)]
+    # and not sent again while nothing changes
+    driver.dns_push('x', 'hubdel.aprs2.net')
+    assert len(fake_bind.sent) == 1
+
+
 # ---- a failing round ----
 
 def test_failing_round_does_not_stop_the_driver(round_driver, fake_bind, caplog):
