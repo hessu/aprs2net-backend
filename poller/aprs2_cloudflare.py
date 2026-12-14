@@ -1,4 +1,6 @@
 
+import ipaddress
+
 import CloudFlare
 import requests
 
@@ -18,6 +20,18 @@ class TimeoutSession(requests.Session):
         if kwargs.get('timeout') is None:
             kwargs['timeout'] = CF_REQUEST_TIMEOUT
         return super().request(method, url, **kwargs)
+
+def normalize_addr(addr):
+    """
+    The canonical text form of an IP address, for comparing addresses: the
+    API returns IPv6 addresses in lower case with zeros compressed, however
+    they were written when the record was created. Something which is not
+    an IP address is returned as it is.
+    """
+    try:
+        return str(ipaddress.ip_address(addr.strip()))
+    except (ValueError, AttributeError):
+        return addr
 
 def api_error_str(e):
     """
@@ -79,6 +93,10 @@ class aprs2cf:
             raise ValueError("CNAME and other data")
         if txt != None and (cname or v4_addrs or v6_addrs):
             raise ValueError("TXT and other data")
+        
+        # Addresses are compared, and created, in their canonical form
+        v4_addrs = [normalize_addr(a) for a in v4_addrs]
+        v6_addrs = [normalize_addr(a) for a in v6_addrs]
 
         fqdn_query = name + "." + use_zone
         old_records = []
@@ -98,9 +116,9 @@ class aprs2cf:
             existing_ttl[r["id"]] = r.get('ttl')
             type = r.get('type')
             if type == 'A':
-                existing_a[r["content"]] = r["id"]
+                existing_a[normalize_addr(r["content"])] = r["id"]
             elif type == 'AAAA':
-                existing_aaaa[r["content"]] = r["id"]
+                existing_aaaa[normalize_addr(r["content"])] = r["id"]
             elif type == 'CNAME':
                 existing_cname[r["content"]] = r["id"]
             elif type == 'TXT':

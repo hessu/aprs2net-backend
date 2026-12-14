@@ -321,6 +321,33 @@ def test_cf_no_records_wanted_deletes_the_name(cloudflare):
     assert cloudflare.api.calls == [('delete', 'r3')]
 
 
+@pytest.mark.parametrize('addr', [
+    '2001:DB8::1',
+    '2001:0db8:0000:0000:0000:0000:0000:0001',
+    '2001:db8:0:0:0:0:0:1',
+    ' 2001:db8::1',
+])
+def test_cf_ipv6_address_in_another_form_is_the_same_address(cloudflare, addr):
+    cloudflare.api.records = [
+        {'id': 'r1', 'name': 'rot.aprs.is', 'type': 'A', 'content': '1.1.1.1'},
+        {'id': 'r2', 'name': 'rot.aprs.is', 'type': 'AAAA', 'content': '2001:db8::1'},
+    ]
+    assert cloudflare.dns_push('x', 'aprs.is', 'rot.aprs.is', v4_addrs=['1.1.1.1'], v6_addrs=[addr]) is True
+    assert cloudflare.api.calls == []
+
+
+def test_cf_addresses_are_created_in_canonical_form(cloudflare):
+    cloudflare.api.records = [{'id': 'r2', 'name': 'rot.aprs.is', 'type': 'AAAA', 'content': '2001:db8::2'}]
+    assert cloudflare.dns_push('x', 'aprs.is', 'rot.aprs.is', v6_addrs=['2001:0DB8:0::0001']) is True
+    assert cloudflare.api.calls == [('put', 'r2', {'name': 'rot', 'type': 'AAAA', 'content': '2001:db8::1', 'comment': 'aprs2-dynamic'})]
+
+
+def test_cf_something_not_an_address_is_passed_as_it_is(cloudflare):
+    # left for the API to refuse
+    assert cloudflare.dns_push('x', 'aprs.is', 'rot.aprs.is', v4_addrs=['not-an-address']) is True
+    assert cloudflare.api.calls[0][-1]['content'] == 'not-an-address'
+
+
 # ---- cloudflare TTL ----
 
 def test_cf_new_records_get_the_ttl(cloudflare):
