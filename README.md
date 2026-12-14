@@ -96,7 +96,7 @@ driver: its startup and configuration, fetching and merging the status
 from the pollers, picking the members of the rotates, and the polling
 round. No network, redis or nameserver is needed.
 
-    apt-get install python3-pytest
+    apt-get install python3-pytest python3-pytest-cov
     make test
 
 Test coverage is measured with pytest-cov:
