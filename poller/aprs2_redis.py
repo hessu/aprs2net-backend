@@ -14,7 +14,6 @@ kAddressMap = 'aprs2.addrmap'
 kServerStatus = 'aprs2.serverstat'
 kServerLog = 'aprs2.serverlog'
 kPollQueue = 'aprs2.pollq'
-kScore = 'aprs2.score'
 kAvail = 'aprs2.avail'
 kChannelStatus = 'aprs2.chStatus'
 kChannelStatusDns = 'aprs2.chStatusDns'
@@ -158,12 +157,6 @@ class APRS2Redis:
         Get a set of servers to poll
         """
         return self.red.zrangebyscore(kPollQueue, 0, time.time(), 0, max)
-    
-    def delScore(self, id):
-        """
-        Remove a server from the scoring
-        """
-        return self.red.zrem(kScore, id)
     
     def storeRotate(self, id, rot):
         """

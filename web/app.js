@@ -20,7 +20,6 @@ kServer = 'aprs2.server';
 kServerStatus = 'aprs2.serverstat';
 kServerLog = 'aprs2.serverlog';
 kPollQueue = 'aprs2.pollq';
-kScore = 'aprs2.score';
 kChannelStatus = 'aprs2.chStatus';
 kChannelStatusDns = 'aprs2.chStatusDns';
 kWebConfig = 'aprs2.webconfig';

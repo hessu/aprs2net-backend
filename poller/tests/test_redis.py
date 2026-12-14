@@ -177,12 +177,6 @@ def test_poll_queue(red, monkeypatch):
     assert 'T2B' not in red.getPollList()
 
 
-def test_score_removal(red):
-    red.red.zadd('aprs2.score', {'T2A': 100})
-    red.delScore('T2A')
-    assert red.red.zsets['aprs2.score'] == {}
-
-
 def test_rotates(red):
     assert red.getRotates() == {}
     red.storeRotate('rotate.aprs2.net', {'members': ['T2A', 'T2B']})
