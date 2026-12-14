@@ -1,7 +1,23 @@
 
 import CloudFlare
+import requests
 
 CF_COMMENT = "aprs2-dynamic"
+
+# Timeout for a single Cloudflare API request, seconds: (connect, read).
+CF_REQUEST_TIMEOUT = (10, 20)
+
+class TimeoutSession(requests.Session):
+    """
+    A requests session which applies a default timeout to requests made
+    without one. The Cloudflare client only got a request timeout option in
+    2.12, and the distribution packages are older than that: without a
+    timeout a stalled API connection blocks the DNS driver forever.
+    """
+    def request(self, method, url, **kwargs):
+        if kwargs.get('timeout') is None:
+            kwargs['timeout'] = CF_REQUEST_TIMEOUT
+        return super().request(method, url, **kwargs)
 
 class aprs2cf:
     def __init__(self, log, token, zones):
@@ -10,6 +26,15 @@ class aprs2cf:
         
         self.log.info("Cloudflare init, token: %s", token)
         self.cf = CloudFlare.CloudFlare(token=token)
+        
+        # Give the client a session which has a timeout, instead of letting
+        # it create its own on the first request. This works with all 2.x
+        # client versions; refuse to run if the client's internals have
+        # changed, rather than silently running without a timeout.
+        network = getattr(getattr(self.cf, '_base', None), 'network', None)
+        if network is None or getattr(network, 'session', False) is not None:
+            raise RuntimeError("Cloudflare client: cannot set up a request timeout, unsupported client version?")
+        network.session = TimeoutSession()
         
         self.zone_ids = {
             'aprs.is': 'f49d2d125fdb4eb470041a8d218966ba',
