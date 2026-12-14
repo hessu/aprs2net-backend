@@ -48,6 +48,25 @@ def poller_module():
     return load_poller_module()
 
 
+def load_script(filename):
+    """Load one of the other scripts, which are not importable by name either."""
+    spec = importlib.util.spec_from_file_location(filename.replace('-', '_').replace('.py', ''),
+        os.path.join(POLLER_DIR, filename))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.fixture(scope='session')
+def nagios_module():
+    return load_script('aprs2net-nagios.py')
+
+
+@pytest.fixture(scope='session')
+def nagtest_module():
+    return load_script('aprs2net-nagtest.py')
+
+
 class FakeResponse:
     """A DNS UPDATE response with the given rcode (NOERROR by default)."""
     def __init__(self, rcode=0):

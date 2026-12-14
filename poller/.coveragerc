@@ -6,9 +6,6 @@ omit =
     tests/*
     # vendored
     graphitesend.py
-    # Python 2 scripts, which the tests cannot run
-    aprs2net-nagios.py
-    aprs2net-nagtest.py
 
 [report]
 # for all of the poller; the DNS driver has a higher minimum in the Makefile

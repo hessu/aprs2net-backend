@@ -90,7 +90,8 @@ the scoring, the APRS-IS and IS2 port probes, the uplink and IS2 checks,
 a whole poll of a server, the poller's scheduling and result handling, the
 redis storage and the availability statistics, the graphite sender, the
 portal configuration download and processing, the primary/backup failover
-state machine, the BIND and cloudflare record push paths, and the DNS
+state machine, the BIND and cloudflare record push paths, the nagios
+configuration writer and service check, and the DNS
 driver: its startup and configuration, fetching and merging the status
 from the pollers, picking the members of the rotates, and the polling
 round. No network, redis or nameserver is needed.
@@ -105,8 +106,7 @@ Test coverage is measured with pytest-cov:
 prints the line and branch coverage of each module, and fails if the
 total is below the minimum set in poller/.coveragerc, or if the coverage
 of the DNS driver (aprs2net-dns.py, aprs2_cloudflare.py and failover.py)
-is below the minimum set in the Makefile. The Python 2 scripts
-aprs2net-nagios.py and aprs2net-nagtest.py are not measured. "make coverage-html"
+is below the minimum set in the Makefile. "make coverage-html"
 also writes a browsable report in poller/htmlcov.
 
 The packages needed by the tests are listed in poller/requirements-test.txt

@@ -1,11 +1,11 @@
-#!/usr/bin/python
+#!/usr/bin/python3
 
-import time
-import logging
-import logging.config
-import ConfigParser
+"""
+Nagios service check for a single aprs2.net server: reports the merged
+status the DNS driver has stored for the server in redis.
+"""
+
 import sys
-import os
 
 import aprs2_redis
 
@@ -16,20 +16,23 @@ RET_UNKNOWN = 3
 
 
 def dur_str(i):
+    """
+    A duration of i seconds as days, hours, minutes and seconds: 1d2h3m4s
+    """
     s = ''
     
     if i >= 86400:
-        d = i / 86400
+        d = int(i // 86400)
         i -= d * 86400
         s += '%dd' % d
         
     if i >= 3600:
-        d = i / 3600
+        d = int(i // 3600)
         i -= d * 3600
         s += '%dh' % d
         
     if i >= 60:
-        d = i / 60
+        d = int(i // 60)
         i -= d * 60
         s += '%dm' % d
         
@@ -48,6 +51,10 @@ class NagiosTest:
         self.red = aprs2_redis.APRS2Redis(db=1)
 
     def check(self, id):
+        """
+        Check the status of a server. Returns the nagios return code and
+        the status line to print.
+        """
         s = self.red.getServerStatus(id)
         ret = RET_UNKNOWN
         
@@ -59,36 +66,42 @@ class NagiosTest:
             result_prefix = 'IS server not known'
             result_suffix.append('%s not in redis database' % id)
         elif s.get('status') == 'ok':
-           ret = RET_OK
-           result_prefix = 'IS OK'
-           
-           props = s.get('props', {})
-           if 'clients' in props:
-           	result_suffix.append('%d clients' % props.get('clients', -1))
-           if 'uptime' in props:
-           	result_suffix.append('uptime %s' % dur_str(props.get('uptime', 0)))
-           if 'soft' in props:
-           	result_suffix.append('%s %s' % (props.get('soft'), props.get('vers', '')))
-           
+            ret = RET_OK
+            result_prefix = 'IS OK'
+            
+            props = s.get('props') or {}
+            if 'clients' in props:
+                result_suffix.append('%d clients' % props.get('clients', -1))
+            if 'uptime' in props:
+                result_suffix.append('uptime %s' % dur_str(props.get('uptime', 0)))
+            if 'soft' in props:
+                result_suffix.append('%s %s' % (props.get('soft'), props.get('vers', '')))
+            
         elif s.get('status') == 'fail':
-           ret = RET_CRITICAL
-           result_prefix = 'IS CRITICAL'
-           for e in s.get('errors', []):
-               code, msg = e
-               result_suffix.append(msg)
+            ret = RET_CRITICAL
+            result_prefix = 'IS CRITICAL'
+            for e in s.get('errors', []):
+                code, msg = e
+                result_suffix.append(msg)
         
-        print("%s - %s" % (result_prefix, ', '.join(result_suffix)))
-        #print "%r" % s
-        sys.exit(ret)
-        
+        return ret, "%s - %s" % (result_prefix, ', '.join(result_suffix))
 
-serverid = None
-if len(sys.argv) > 1:
-    serverid = sys.argv[1]
-else:
-    print "Usage: aprs2net-nagtest T2SERVERID"
-    sys.exit(1)
+
+def main(argv):
+    if len(argv) < 2:
+        print("Usage: aprs2net-nagtest T2SERVERID")
+        return RET_WARNING
     
-t = NagiosTest()
-t.check(serverid)
+    try:
+        ret, line = NagiosTest().check(argv[1])
+    except Exception as e:
+        # A check which cannot be done is UNKNOWN for nagios. A traceback
+        # would exit with 1, a WARNING.
+        ret, line = RET_UNKNOWN, 'IS UNKNOWN - status check failed: %r' % (e,)
+    
+    print(line)
+    return ret
 
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

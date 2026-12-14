@@ -100,7 +100,8 @@ class ConfigManager:
         try:
             r = s.get(url, timeout=self.http_timeout, verify=True)
             r.raise_for_status()
-            d = r.content
+            # the page as text, for finding the CSRF token in it
+            d = r.text
         except Exception as e:
             self.log.error("Portal login step 1: %s - Connection error: %r", url, e)
             return None

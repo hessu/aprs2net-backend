@@ -345,11 +345,14 @@ class FakeSession:
         if self.exc:
             raise self.exc
 
+        return self.response()
+
+    def response(self):
         def raise_for_status():
             if self.status_code >= 400:
                 raise IOError("HTTP %d" % self.status_code)
         return types.SimpleNamespace(status_code=self.status_code, content=self.content,
-            headers=self.headers, raise_for_status=raise_for_status)
+            text=self.content.decode('UTF-8'), headers=self.headers, raise_for_status=raise_for_status)
 
 
 def test_fetch_config(manager):
@@ -459,6 +462,63 @@ def test_start_runs_the_config_thread(manager, monkeypatch):
 
 
 # ---- portal login, test set ----
+
+LOGIN_URL = 'https://t2sysop.aprs2.net/accounts/login/'
+LOGIN_PAGE = b"""<html><form method="post">
+<input type='hidden' name='csrfmiddlewaretoken' value='f03Wi2WTERnpMx1Po8nweb2ySuU1oJ4U' />
+<input type="text" name="username"/><input type="password" name="password"/>
+</form></html>"""
+
+
+class LoginSession(FakeSession):
+    """A session for the portal login: the login form, and a scripted answer to posting it."""
+    def __init__(self, post_status=200, post_exc=None, **kwargs):
+        super().__init__(**kwargs)
+        self.post_status = post_status
+        self.post_exc = post_exc
+        self.posts = []
+
+    def post(self, url, **kwargs):
+        self.posts.append((url, kwargs))
+        if self.post_exc:
+            raise self.post_exc
+        self.status_code = self.post_status
+        return self.response()
+
+
+def test_login(manager, monkeypatch, caplog):
+    s = LoginSession(content=LOGIN_PAGE)
+    monkeypatch.setattr(aprs2_config.requests, 'Session', lambda: s)
+    with caplog.at_level(logging.DEBUG):
+        # the logged in session is returned, for fetching the config with
+        assert manager.login('user', 'secret-password') is s
+    assert s.requests == [(LOGIN_URL, {'timeout': 30, 'verify': True})]
+    # the form is posted back with the CSRF token found on the page
+    assert s.posts == [(LOGIN_URL, {
+        'data': {'username': 'user', 'password': 'secret-password',
+            'csrfmiddlewaretoken': 'f03Wi2WTERnpMx1Po8nweb2ySuU1oJ4U', 'next': ''},
+        'timeout': 30, 'verify': True,
+    })]
+    assert s.headers == {'Referer': LOGIN_URL}
+    assert 'secret-password' not in caplog.text
+
+
+def test_login_page_without_a_csrf_token(manager, monkeypatch, caplog):
+    s = LoginSession(content=b'<html>Maintenance break</html>')
+    monkeypatch.setattr(aprs2_config.requests, 'Session', lambda: s)
+    assert manager.login('user', 'password') is None
+    assert s.posts == []
+    assert "CSRF token not found" in caplog.text
+
+
+@pytest.mark.parametrize('kwargs', [{'post_status': 403}, {'post_exc': IOError("reset")}], ids=['refused', 'connection-error'])
+def test_login_post_failure(manager, monkeypatch, caplog, kwargs):
+    s = LoginSession(content=LOGIN_PAGE, **kwargs)
+    monkeypatch.setattr(aprs2_config.requests, 'Session', lambda: s)
+    assert manager.login('user', 'password') is None
+    assert "Portal login step 2" in caplog.text
+    assert 'password' not in caplog.text.replace('accounts/login', '')
+
 
 def test_login_connection_failure(manager, monkeypatch, caplog):
     monkeypatch.setattr(aprs2_config.requests, 'Session', lambda: FakeSession(exc=IOError("down")))
