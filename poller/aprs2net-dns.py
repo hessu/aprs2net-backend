@@ -903,7 +903,7 @@ class DNSDriver:
             ok = self.dns_push_bind(logid, zone, fqdn, v4_addrs, v6_addrs, cname) and ok
         
         if self.dns_cloudflare:
-            ok = self.dns_cloudflare.dns_push(logid, zone, fqdn, v4_addrs, v6_addrs, cname, ttl=self.dns_ttl) and ok
+            ok = self.dns_cloudflare.dns_push(logid, zone, fqdn, v4_addrs, v6_addrs, cname) and ok
         
         if ok:
             # remember what is in the DNS now, so that the same records are

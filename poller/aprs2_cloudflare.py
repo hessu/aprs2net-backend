@@ -56,10 +56,7 @@ class aprs2cf:
     def dns_push(self, logid, zone, fqdn, v4_addrs = [], v6_addrs = [], cname = None, txt = None, ttl = None):
         """
         Make the name hold the given records. Returns True if all API calls
-        succeeded, False if any of them failed. With a ttl given, the
-        records are created with it, and existing records which have
-        another TTL are updated; without one, new records get Cloudflare's
-        automatic TTL and the TTLs of existing records are left alone.
+        succeeded, False if any of them failed.
         """
         self.push_errors = 0
         
@@ -93,9 +90,7 @@ class aprs2cf:
         existing_aaaa = {}
         existing_cname = {}
         existing_txt = {}
-        existing_ttl = {}
         for r in old_records:
-            existing_ttl[r["id"]] = r.get('ttl')
             type = r.get('type')
             if type == 'A':
                 existing_a[r["content"]] = r["id"]
@@ -111,42 +106,26 @@ class aprs2cf:
             self.dns_push_txt(zone_id, fqdn_query, name, txt, ttl, old_records, existing_txt)
             return self.push_errors == 0
 
-        def make_record(type, content):
-            record = {'name': name, 'type': type, 'content': content, 'comment': CF_COMMENT}
-            if ttl != None:
-                record['ttl'] = ttl
-            return record
-        
         records_required = []
-        # existing records which are fine otherwise, but have the wrong TTL: (id, record)
-        ttl_updates = []
-        
-        def check_ttl(type, content, record_id):
-            if ttl != None and existing_ttl.get(record_id) != ttl:
-                self.log.info("%s %s %s has TTL %r - should be %r", fqdn_query, type, content, existing_ttl.get(record_id), ttl)
-                ttl_updates.append((record_id, make_record(type, content)))
         
         for v4_addr in v4_addrs:
             if v4_addr not in existing_a:
-                records_required.append(make_record('A', v4_addr))
+                records_required.append({'name': name, 'type':'A', 'content': v4_addr, 'comment': CF_COMMENT })
                 self.log.info("%s should add A %s", fqdn_query, v4_addr)
             else:
                 self.log.info("%s already has A %s", fqdn_query, v4_addr)
-                check_ttl('A', v4_addr, existing_a[v4_addr])
         for v6_addr in v6_addrs:
             if v6_addr not in existing_aaaa:
-                records_required.append(make_record('AAAA', v6_addr))
+                records_required.append({'name': name, 'type':'AAAA', 'content': v6_addr, 'comment': CF_COMMENT})
                 self.log.info("%s should add AAAA %s", fqdn_query, v6_addr)
             else:
                 self.log.info("%s already has AAAA %s", fqdn_query, v6_addr)
-                check_ttl('AAAA', v6_addr, existing_aaaa[v6_addr])
         if cname:
             if cname not in existing_cname:
-                records_required = [make_record('CNAME', cname)]
+                records_required = [{'name': name, 'type':'CNAME', 'content': cname, 'comment': CF_COMMENT}]
                 self.log.info("%s should add CNAME %s", fqdn_query, cname)
             else:
                 self.log.info("%s already has CNAME %s", fqdn_query, cname)
-                check_ttl('CNAME', cname, existing_cname[cname])
 
         ids_to_delete = []
         if not cname and existing_cname:
@@ -208,14 +187,6 @@ class aprs2cf:
                 except Exception as e:
                     self.log.error("Failed to create record CF DNS %s: %s", fqdn_query, api_error_str(e))
                     self.push_errors += 1
-        
-        for record_id, record in ttl_updates:
-            self.log.info("%s: updating TTL of id %s: %r", fqdn_query, record_id, record)
-            try:
-                r = self.cf.zones.dns_records.put(zone_id, record_id, data=record)
-            except Exception as e:
-                self.log.error("Failed to update TTL of CF DNS record %s %s: %s", fqdn_query, record_id, api_error_str(e))
-                self.push_errors += 1
         
         for record_id in ids_to_delete:
             self.log.info("%s: deleting %r", fqdn_query, record_id)
