@@ -152,6 +152,10 @@ def test_txt_record_parsing():
     rec = failover.TxtRecord("iid=abc t=1700000000")
     assert rec.instance_id == 'abc'
     assert rec.timestamp == 1700000000
+    # entries which are not key=value pairs, and unknown keys, are ignored
+    rec = failover.TxtRecord("v2 iid=abc  x=y t=5")
+    assert (rec.instance_id, rec.timestamp) == ('abc', 5)
+    assert repr(rec) == "TxtRecord('v2 iid=abc  x=y t=5')"
     with pytest.raises(ValueError):
         failover.TxtRecord("iid=abc")
     with pytest.raises(ValueError):

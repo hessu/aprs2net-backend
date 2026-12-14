@@ -8,8 +8,10 @@ import types
 
 import pytest
 
+import dns.exception
 import dns.rdatatype
 import dns.rcode
+import dns.tsig
 
 HEARTBEAT = '_aprs2_heartbeat.aprs2.net'
 
@@ -413,3 +415,104 @@ def test_driver_passes_dns_ttl_to_cloudflare(driver, fake_bind):
 def test_cf_unknown_zone_is_a_failure(cloudflare):
     assert cloudflare.dns_push('x', 'nope.example', 'a.nope.example', v4_addrs=['1.1.1.1']) is False
     assert cloudflare.api.calls == []
+
+
+# ---- other BIND failures ----
+
+@pytest.mark.parametrize('exc', [
+    dns.tsig.PeerBadKey(),
+    dns.exception.Timeout(),
+    RuntimeError("anything else"),
+], ids=['bad-key', 'timeout', 'other'])
+def test_bind_update_error_is_a_failed_push(driver, fake_bind, exc):
+    fake_bind.raise_exc = exc
+    assert driver.dns_push('x', 'rotate.aprs2.net', ['1.1.1.1']) is False
+    assert 'rotate.aprs2.net' not in driver.dns_update_cache
+    assert (driver.dns_push_attempts, driver.dns_push_failures) == (1, 1)
+
+
+# ---- cloudflare client setup ----
+
+def test_cloudflare_client_gets_a_request_timeout(caplog):
+    """
+    With the cloudflare client which is installed: the client must still
+    take a session from us, which is what gives the API requests a timeout.
+    """
+    import logging
+    import aprs2_cloudflare
+    with caplog.at_level(logging.DEBUG):
+        cf = aprs2_cloudflare.aprs2cf(logging.getLogger('test-cloudflare'), 'very-secret-token', ['aprs2.net'])
+    assert isinstance(cf.cf._base.network.session, aprs2_cloudflare.TimeoutSession)
+    assert cf.zones == ['aprs2.net']
+    assert sorted(cf.zone_ids) == ['aprs.is', 'aprs2.net']
+    # the token is not logged
+    assert 'very-secret-token' not in caplog.text
+
+
+@pytest.mark.parametrize('client', [
+    types.SimpleNamespace(),
+    types.SimpleNamespace(_base=types.SimpleNamespace()),
+    types.SimpleNamespace(_base=types.SimpleNamespace(network=types.SimpleNamespace())),
+    # a client which has already made itself a session
+    types.SimpleNamespace(_base=types.SimpleNamespace(network=types.SimpleNamespace(session=object()))),
+], ids=['no-base', 'no-network', 'no-session-attribute', 'has-session'])
+def test_unsupported_cloudflare_client_is_refused(monkeypatch, client):
+    import logging
+    import aprs2_cloudflare
+    monkeypatch.setattr(aprs2_cloudflare.CloudFlare, 'CloudFlare', lambda token: client)
+    with pytest.raises(RuntimeError, match='request timeout'):
+        aprs2_cloudflare.aprs2cf(logging.getLogger('test-cloudflare'), 'token', [])
+
+
+@pytest.mark.parametrize('given, expect', [
+    ({}, (10, 20)),
+    ({'timeout': None}, (10, 20)),
+    ({'timeout': 5}, 5),
+])
+def test_timeout_session_applies_the_default_timeout(monkeypatch, given, expect):
+    import requests
+    import aprs2_cloudflare
+    seen = []
+    def request(self, method, url, **kwargs):
+        seen.append((method, url, kwargs))
+        return 'response'
+    monkeypatch.setattr(requests.Session, 'request', request)
+    assert aprs2_cloudflare.TimeoutSession().request('GET', 'https://api.example.com/', **given) == 'response'
+    assert seen == [('GET', 'https://api.example.com/', {'timeout': expect})]
+
+
+def test_cloudflare_cname_with_addresses_is_refused(cloudflare):
+    with pytest.raises(ValueError):
+        cloudflare.dns_push('x', 'aprs2.net', 'rotate.aprs2.net', v4_addrs=['1.1.1.1'], cname='other.aprs2.net')
+    assert cloudflare.api.calls == []
+
+
+def test_cloudflare_name_outside_the_zone_is_logged(cloudflare, caplog):
+    cloudflare.dns_push('x', 'aprs2.net', 'rotate.example.org', v4_addrs=['1.1.1.1'])
+    assert 'FQDN rotate.example.org does not end with zone .aprs2.net' in caplog.text
+
+
+# ---- cloudflare as the only backend ----
+
+class RecordingCloudflare:
+    def __init__(self):
+        self.pushes = []
+
+    def dns_push(self, logid, zone, fqdn, v4_addrs=[], v6_addrs=[], cname=None, txt=None, ttl=None):
+        self.pushes.append((zone, fqdn, v4_addrs, v6_addrs, cname, txt, ttl))
+        return True
+
+
+def test_cloudflare_without_bind(driver, fake_bind):
+    driver.dns_master = ''
+    driver.dns_keyring = None
+    driver.dns_cloudflare = cf = RecordingCloudflare()
+    assert driver.dns_push('x', 'rotate.aprs2.net', ['1.1.1.2', '1.1.1.1'], ['2001:db8::1']) is True
+    assert driver.dns_push('x', 'euro.aprs2.net', cname='rotate.aprs2.net') is True
+    assert driver.dns_push_txt(HEARTBEAT, 'v') is True
+    assert fake_bind.sent == []
+    assert cf.pushes == [
+        ('aprs2.net', 'rotate.aprs2.net', ['1.1.1.1', '1.1.1.2'], ['2001:db8::1'], None, None, 600),
+        ('aprs2.net', 'euro.aprs2.net', [], [], 'rotate.aprs2.net', None, 600),
+        ('aprs2.net', HEARTBEAT, [], [], None, 'v', 60),
+    ]

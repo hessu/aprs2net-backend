@@ -25,5 +25,5 @@ jobs:
       - name: Install dependencies
         run: make deps-test
 
-      - name: Run tests
-        run: make test
+      - name: Run tests with coverage
+        run: make coverage

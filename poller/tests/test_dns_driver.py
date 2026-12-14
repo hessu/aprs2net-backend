@@ -461,3 +461,33 @@ def test_backup_sends_no_metrics(merge_driver):
     assert merge_driver.senders_built == []
     # the status is still merged for the local database and web UI
     assert merged['T2TEST']['status'] == 'ok'
+
+
+# ---- the poller hosts ----
+
+def test_poller_host_is_never_pointed_to_the_rotate(driver, caplog):
+    # A t2poll host is not an APRS-IS server; its name must not start
+    # answering with the rotate's servers.
+    servers = {
+        'T2POLL': host('t2poll-a', ROT),
+        'T2FAIL': host('fail', ROT),
+    }
+    assert host_pushes(driver, servers, {'T2POLL': FAIL, 'T2FAIL': FAIL}) == {'fail.aprs2.net': TO_ROTATE}
+    assert 'trying to do a CNAME for a t2poll server' in caplog.text
+
+
+def test_working_poller_host_gets_its_addresses(driver):
+    assert host_pushes(driver, {'T2POLL': host('t2poll-a', ROT)}, {'T2POLL': OK}) == {'t2poll-a.aprs2.net': ADDRS}
+
+
+def test_ipv6_only_server(driver):
+    servers = {'T2V6': host('v6', ROT, ipv4=None)}
+    assert host_pushes(driver, servers, {'T2V6': OK}) == {'v6.aprs2.net': ([], ['2001:db8::1'])}
+
+
+def test_name_shared_by_a_working_and_a_failing_server_keeps_its_addresses(driver):
+    servers = {
+        'T2OLD': host('shared', ROT, ipv4='10.0.0.9'),
+        'T2NEW': host('shared', ROT),
+    }
+    assert host_pushes(driver, servers, {'T2OLD': FAIL, 'T2NEW': OK}) == {'shared.aprs2.net': ADDRS}

@@ -1,0 +1,20 @@
+# Test coverage measurement: make coverage
+[run]
+branch = True
+source = .
+omit =
+    tests/*
+    # vendored
+    graphitesend.py
+    # Python 2 script, does not parse
+    aprs2net-nagtest.py
+
+[report]
+show_missing = True
+skip_covered = False
+exclude_lines =
+    pragma: no cover
+    if __name__ == .__main__.:
+
+[html]
+directory = htmlcov

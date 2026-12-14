@@ -89,12 +89,22 @@ with pytest. It covers the status page parsers for aprsc and javAPRSSrvr,
 the scoring, the APRS-IS and IS2 port probes, the uplink and IS2 checks,
 the portal configuration processing, the poller's result handling, the
 primary/backup failover state machine, the BIND and cloudflare record push
-paths, and the DNS driver's polling round. No network, redis or nameserver
-is needed.
+paths, and the DNS driver: its startup and configuration, fetching and
+merging the status from the pollers, picking the members of the rotates,
+and the polling round. No network, redis or nameserver is needed.
 
     apt-get install python3-pytest
     make test
 
+Test coverage is measured with pytest-cov:
+
+    make coverage
+
+prints the line and branch coverage of each module, and fails if the
+coverage of the DNS driver (aprs2net-dns.py, aprs2_cloudflare.py and
+failover.py) is below the minimum set in the Makefile. "make coverage-html"
+also writes a browsable report in poller/htmlcov.
+
 The packages needed by the tests are listed in poller/requirements-test.txt
-and can also be installed with pip through "make deps-test". The suite runs
-on GitHub Actions for every push and pull request.
+and can also be installed with pip through "make deps-test". The suite and the
+coverage check run on GitHub Actions for every push and pull request.

@@ -154,3 +154,93 @@ def cloudflare():
     cf.cf = types.SimpleNamespace(zones=types.SimpleNamespace(dns_records=FakeCFRecords()))
     cf.api = cf.cf.zones.dns_records
     return cf
+
+
+class FakeRedis:
+    """
+    Stands in for aprs2_redis.APRS2Redis in the DNS driver: serves the
+    servers, rotates and previous server states set up by a test, and
+    records what the driver stores.
+    """
+    def __init__(self):
+        self.servers = {}
+        self.rotates = {}
+        self.prev_status = {}       # what getServerStatus returns
+        self.status = {}            # what setServerStatus stored
+        self.rotate_status = None
+        self.rotate_stats = {}
+        self.avail = (None, None)   # what updateAvail returns
+        self.avail_calls = []
+        self.messages = []
+        self.web_config = None
+
+    def setWebConfig(self, conf):
+        self.web_config = conf
+
+    def getServers(self):
+        return self.servers
+
+    def getRotates(self):
+        return self.rotates
+
+    def getServerStatus(self, id):
+        return self.prev_status.get(id)
+
+    def setServerStatus(self, id, status):
+        self.status[id] = status
+
+    def storeRotateStatus(self, rot):
+        self.rotate_status = rot
+
+    def storeRotateStats(self, domain, stats):
+        self.rotate_stats[domain] = stats
+
+    def updateAvail(self, id, seconds, isUp):
+        self.avail_calls.append((id, seconds, isUp))
+        return self.avail
+
+    def sendDnsStatusMessage(self, msg):
+        self.messages.append(msg)
+
+
+class FakeGraphite:
+    """Stands in for aprs2_graphite.GraphiteSender, recording the metrics."""
+    def __init__(self):
+        self.sent = {}
+
+    def __call__(self, log, fqdn):
+        sent = self.sent
+        return types.SimpleNamespace(send=lambda metric, value: sent.__setitem__(fqdn + '.' + metric, value))
+
+
+@pytest.fixture
+def graphite(driver_module, monkeypatch):
+    g = FakeGraphite()
+    monkeypatch.setattr(driver_module.aprs2_graphite, 'GraphiteSender', g)
+    return g
+
+
+@pytest.fixture
+def full_driver(driver, graphite):
+    """
+    A driver with the rotate and poller settings of a small network, a
+    fake redis and a fake graphite: enough to run the status merge and
+    the rotate updates.
+    """
+    d = driver
+    d.master_rotate = 'rotate.aprs2.net'
+    d.unmanaged_rotates = ['hubs.aprs2.net']
+    d.fullfeed_rotate = 'full-feed.aprs2.net'
+    d.fullfeed_min_clients = 200
+    d.is2_rotate = 'is2.aprs2.net'
+    d.fullfeed_is2_rotate = 'full-feed-is2.aprs2.net'
+    d.derived_rotates = [d.fullfeed_rotate, d.is2_rotate, d.fullfeed_is2_rotate]
+    d.pollers = ['http://poll1.example.com/', 'http://poll2.example.com/']
+    d.poll_interval = 120
+    d.max_test_result_age = 660
+    d.min_polled_servers = 3
+    d.min_polled_ok_pct = 55
+    d.rhead = {'User-agent': 'test'}
+    d.http_timeout = 10.0
+    d.red = FakeRedis()
+    return d
