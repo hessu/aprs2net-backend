@@ -74,7 +74,8 @@ DEFAULT_CONF = {
     # Primary/backup failover between two DNS driver instances. Empty
     # failover_record disables it and this instance always updates DNS.
     # With failover_record set, failover_instance_id is required on both
-    # instances; a partial configuration is refused at startup.
+    # instances; a partial configuration is refused at startup. The record
+    # has to be in one of the dns_zones of the primary.
     # TXT record the primary rewrites as a heartbeat after each update round
     'failover_record': '',
     # instance identifier of this node, written into the heartbeat
@@ -221,6 +222,13 @@ class DNSDriver:
         
         if self.failover_instance_id == '':
             raise ValueError("failover_record is set, but failover_instance_id is not")
+        
+        # The primary writes the heartbeat, which it only does in the zones
+        # it manages. Elsewhere the write would be skipped quietly: there
+        # would be no heartbeat, and the backup would never take over.
+        if self.failover_role != ROLE_BACKUP and self.dns_pick_zone(self.failover_record) == None:
+            raise ValueError("failover_record %s is not in any of the managed dns_zones: %s"
+                % (self.failover_record, ' '.join(self.dns_zones)))
         
         return True
     

@@ -84,6 +84,12 @@ class FlakyBind:
     ('', '', 'backup', ValueError),
     # an empty record disables failover on a primary, whatever else is set
     ('', 'a', 'primary', False),
+    # the primary cannot write a heartbeat outside the zones it manages
+    ('_hb.example.org', 'a', 'primary', ValueError),
+    ('_hb.xaprs2.net', 'a', 'primary', ValueError),
+    ('aprs2.net', 'a', 'primary', ValueError),
+    # the backup only looks the record up
+    ('_hb.example.org', 'b', 'backup', True),
 ])
 def test_failover_configured(driver, record, iid, role, expect):
     driver.failover_record = record
