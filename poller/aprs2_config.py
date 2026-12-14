@@ -274,6 +274,7 @@ class ConfigManager:
         self.red.setAddressMap(addr_map)
         self.log.info("Applied new server configuration")
         self.pollq_cleanup(polled)
+        self.rotate_cleanup(members)
     
     def pollq_cleanup(self, polled):
         """
@@ -289,6 +290,18 @@ class ConfigManager:
         for id in self.red.getServerIds():
             if not id in polled:
                 self.red.delServer(id)
+        
+    def rotate_cleanup(self, rotates):
+        """
+        Remove rotates which are no longer in the portal config. Without
+        this the DNS driver would keep on managing a removed rotate with
+        its last member list.
+        """
+        
+        for id in self.red.getRotateIds():
+            if not id in rotates:
+                self.log.info("Removing deleted rotate: %s", id)
+                self.red.delRotate(id)
         
     def test_load(self, set):
         """

@@ -20,6 +20,13 @@ class FakeRedis:
     def storeRotate(self, id, rot):
         self.rotates[id] = rot
 
+    def getRotateIds(self):
+        return list(self.rotates)
+
+    def delRotate(self, id):
+        self.rotates.pop(id, None)
+        self.log.append(('delRotate', id))
+
     def storeServer(self, server):
         self.servers[server['id']] = server
 
@@ -96,6 +103,21 @@ def test_rotates_stored_with_members(manager, red):
     assert red.rotates['hubs.aprs2.net']['members'] == ['t2test', 'T2HUB1']
     assert red.rotates['rotate.aprs2.net']['descr'] == 'Tier 2'
     assert 'servers' not in red.rotates['rotate.aprs2.net']
+
+
+def test_removed_rotates_are_deleted(manager, red):
+    # left over from an earlier config; the poller rotate is never stored
+    red.rotates = {'gone.aprs2.net': {'members': ['T2TEST']}}
+    manager.process_config_json(portal_json())
+    assert set(red.rotates) == {'rotate.aprs2.net', 'hubs.aprs2.net', 'firenet.aprs2.net'}
+    assert ('delRotate', 'gone.aprs2.net') in red.log
+
+    # a rotate dropped from the portal config goes away on the next round
+    cfg = portal_json()
+    del cfg['hubs.aprs2.net']
+    manager.process_config_json(cfg)
+    assert set(red.rotates) == {'rotate.aprs2.net', 'firenet.aprs2.net'}
+    assert [e for e in red.log if e[0] == 'delRotate'] == [('delRotate', 'gone.aprs2.net'), ('delRotate', 'hubs.aprs2.net')]
 
 
 def test_servers_stored_uppercased_with_memberships(manager, red):

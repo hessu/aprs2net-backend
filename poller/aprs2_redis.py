@@ -177,6 +177,16 @@ class APRS2Redis:
         """
         return self.red.hset(kRotate, id, json.dumps(rot))
     
+    def getRotateIds(self):
+        return self.red.hkeys(kRotate)
+    
+    def delRotate(self, id):
+        """
+        Remove a rotate configuration, and its statistics
+        """
+        self.red.hdel(kRotate, id)
+        self.red.hdel(kRotateStats, id)
+    
     def getRotates(self):
         """
         Get a all rotate configurations
