@@ -20,6 +20,9 @@ queue_put_timeout = 0.1
 queue_full_holdoff = 30
 
 g_thread = None
+# Senders are made in the polling threads: only one of them gets to
+# start the graphite thread, which connects before it returns.
+g_thread_lock = threading.Lock()
 
 class GraphiteThread(object):
     def __init__(self, log):
@@ -101,8 +104,9 @@ class GraphiteSender(object):
         self.log = log
         
         global g_thread
-        if g_thread == None:
-            g_thread = GraphiteThread(log)
+        with g_thread_lock:
+            if g_thread == None:
+                g_thread = GraphiteThread(log)
         
         # remove domain from fqdn
         hostname = fqdn

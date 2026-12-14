@@ -294,3 +294,25 @@ def test_thread_runs(client, monkeypatch):
         assert client.instances[0].sent[-1] == ('aprs2.server.T2Y.ok', 0)
     finally:
         t.stopping.set()
+
+
+def test_concurrent_senders_start_one_thread(monkeypatch):
+    # The polling threads make their senders at the same time, and the
+    # graphite thread is slow to start: it connects first.
+    import threading
+    import time
+    started = []
+    class SlowThread:
+        def __init__(self, log):
+            started.append(self)
+            time.sleep(0.05)
+    monkeypatch.setattr(aprs2_graphite, 'g_thread', None)
+    monkeypatch.setattr(aprs2_graphite, 'GraphiteThread', SlowThread)
+    log = logging.getLogger('test-graphite')
+    threads = [threading.Thread(target=aprs2_graphite.GraphiteSender, args=(log, 'server.T2X')) for i in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(started) == 1
+    assert aprs2_graphite.g_thread is started[0]
