@@ -11,6 +11,14 @@ max_queue_size = 500
 # minimum interval between connection attempts, seconds
 reconnect_interval = 30
 
+# How long a sender waits for room in a full queue, seconds
+queue_put_timeout = 0.1
+
+# After the queue has been found full, metrics are dropped without waiting
+# for this long, seconds. If the connection has stalled, waiting for room
+# for every metric would slow the sender down by minutes.
+queue_full_holdoff = 30
+
 g_thread = None
 
 class GraphiteThread(object):
@@ -19,6 +27,8 @@ class GraphiteThread(object):
         self.graphite = None
         self.thr = None
         self.last_connect_attempt = None
+        # metrics are dropped without queueing until this time
+        self.drop_until = None
         
         self.queue = queue.Queue(max_queue_size)
         self.stopping = threading.Event()
@@ -108,10 +118,18 @@ class GraphiteSender(object):
             # don't even queue
             return
 
+        # The queue was full a moment ago: do not wait for room again
+        now = time.monotonic()
+        if g_thread.drop_until != None:
+            if now < g_thread.drop_until:
+                return False
+            g_thread.drop_until = None
+
         try:
-            g_thread.queue.put(('aprs2.%s.%s' % (self.hostname, metric), value), block = True, timeout = 0.1)
+            g_thread.queue.put(('aprs2.%s.%s' % (self.hostname, metric), value), block = True, timeout = queue_put_timeout)
             return True
         except queue.Full:
-            self.log.error("GraphiteSender: queue full")
+            self.log.error("GraphiteSender: queue full, dropping metrics for %d seconds", queue_full_holdoff)
+            g_thread.drop_until = now + queue_full_holdoff
             return False
 
