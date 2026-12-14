@@ -163,6 +163,36 @@ def test_round_without_any_poller_status_does_nothing(round_driver):
     assert round_driver.failover.heartbeats == []
 
 
+# ---- a failing round ----
+
+def test_failing_round_does_not_stop_the_driver(round_driver, fake_bind, caplog):
+    def crash(servers, status):
+        round_driver.dns_push('x', 'a.aprs2.net', ['10.0.0.1'])
+        raise RuntimeError("redis went away")
+    round_driver.update_dns = crash
+
+    round_driver.poll_round()
+    assert "Polling round failed" in caplog.text
+    assert "redis went away" in caplog.text
+    # no heartbeat for a round which did not finish
+    assert round_driver.failover.heartbeats == []
+    # what was pushed before the failure stays in the update cache
+    assert list(round_driver.dns_update_cache) == ['a.aprs2.net']
+
+    # and the next round runs as usual
+    round_driver.update_dns = lambda servers, status: round_driver.dns_push('x', 'b.aprs2.net', ['10.0.0.2'])
+    round_driver.poll_round()
+    assert len(round_driver.failover.heartbeats) == 1
+    assert len(fake_bind.sent) == 2
+
+
+def test_failing_status_fetch_does_not_stop_the_driver(round_driver):
+    def crash():
+        raise ValueError("unexpected JSON")
+    round_driver.fetch_full_status = crash
+    round_driver.poll_round()
+
+
 # ---- cache clearing on failover transitions ----
 
 def test_cache_cleared_on_transitions(round_driver, mono):

@@ -1061,8 +1061,20 @@ class DNSDriver:
         """
         
         while True:
-            self.poll()
+            self.poll_round()
             time.sleep(self.poll_interval)
+    
+    def poll_round(self):
+        """
+        Do a single polling round, surviving whatever goes wrong in it. A
+        failed round is logged and the next one runs as usual: exiting
+        would only make the driver start again with an empty DNS update
+        cache, and push every record again.
+        """
+        try:
+            self.poll()
+        except Exception:
+            self.log.exception("Polling round failed")
 
 
 if __name__ == '__main__':
