@@ -35,7 +35,8 @@ class aprs2cf:
         self.log = log
         self.zones = zones
         
-        self.log.info("Cloudflare init, token: %s", token)
+        # the token is a secret, keep it out of the log
+        self.log.info("Cloudflare init")
         self.cf = CloudFlare.CloudFlare(token=token)
         
         # Give the client a session which has a timeout, instead of letting
