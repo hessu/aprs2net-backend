@@ -159,12 +159,6 @@ class APRS2Redis:
         """
         return self.red.zrangebyscore(kPollQueue, 0, time.time(), 0, max)
     
-    def setScore(self, id, score):
-        """
-        Set the score for a server ID
-        """
-        return self.red.zadd(kScore, id, pollt)
-    
     def delScore(self, id):
         """
         Remove a server from the scoring
