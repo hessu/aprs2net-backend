@@ -157,6 +157,10 @@ class DNSDriver:
         # in the meantime
         self.failover_was_active = None
         self.failover_last_round = None
+        # When the heartbeat was last written successfully. Counted from
+        # startup, so that a heartbeat which only starts working later is
+        # noticed, too.
+        self.failover_last_heartbeat = time.monotonic()
         
         key = self.config.get(CONFIG_SECTION, 'dns_tsig_key')
         self.dns_keyring = None
@@ -978,8 +982,8 @@ class DNSDriver:
                 if self.dns_push_failures * 2 > self.dns_push_attempts:
                     self.log.warning("Failover: %d of %d DNS pushes failed this round, not writing the heartbeat",
                         self.dns_push_failures, self.dns_push_attempts)
-                else:
-                    self.failover.update_record(update_callback=self.dns_push_txt)
+                elif self.failover.update_record(update_callback=self.dns_push_txt):
+                    self.failover_heartbeat_written()
         
         self.red.sendDnsStatusMessage({ 'reload': 'full' })
 
@@ -990,7 +994,9 @@ class DNSDriver:
         instance may have written the records in between: on every
         active/passive transition, and when the previous round ran so long
         ago that the backup may have taken over while this instance was
-        stalled. All records are then pushed again.
+        stalled. All records are then pushed again. A primary which kept
+        running but did not get its heartbeat written is handled in
+        failover_heartbeat_written().
         """
         if not self.failover:
             return True
@@ -1010,6 +1016,24 @@ class DNSDriver:
             self.failover_was_active = active
         
         return active
+    
+    def failover_heartbeat_written(self):
+        """
+        The primary wrote the heartbeat successfully. If the previous
+        successful write was so long ago that the backup may have taken
+        over in between, the backup may have changed records which this
+        instance still has in its DNS update cache, even though this
+        instance kept running its rounds: the heartbeat is not written
+        when most of the pushes of a round fail, or when writing the
+        heartbeat itself fails. Clear the cache, so that the next round
+        pushes all records again.
+        """
+        now = time.monotonic()
+        if self.failover_last_heartbeat != None and now - self.failover_last_heartbeat >= self.failover_timeout:
+            self.log.warning("Failover: previous heartbeat was written %d seconds ago, clearing the DNS update cache",
+                now - self.failover_last_heartbeat)
+            self.dns_update_cache = {}
+        self.failover_last_heartbeat = now
     
     def loop(self):
         """

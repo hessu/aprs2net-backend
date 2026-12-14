@@ -180,3 +180,11 @@ def test_resolve_nxdomain_and_failure(monkeypatch):
         raise dns.exception.Timeout()
     monkeypatch.setattr(dns.resolver, 'resolve', timeout)
     assert f._resolve() is None
+
+
+def test_update_record_reports_whether_written():
+    f = make([[]], role='primary')
+    assert f.update_record(update_callback=lambda fqdn, value: True) is True
+    assert f.update_record(update_callback=lambda fqdn, value: False) is False
+    b = make([["iid=p t=1"]])
+    assert b.update_record(update_callback=lambda fqdn, value: True) is False

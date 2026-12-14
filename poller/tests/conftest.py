@@ -104,6 +104,7 @@ def driver(driver_module, fake_bind):
     d.failover_timeout = 900
     d.failover_was_active = None
     d.failover_last_round = None
+    d.failover_last_heartbeat = None
     d.send_metrics = True
     return d
 

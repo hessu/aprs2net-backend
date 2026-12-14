@@ -15,12 +15,14 @@ class FakeFailover:
         self.active = active
         self.role = role
         self.heartbeats = []
+        self.heartbeat_ok = True
 
     def this_is_active(self):
         return self.active
 
     def update_record(self, *, update_callback):
         self.heartbeats.append(update_callback)
+        return self.heartbeat_ok
 
 
 @pytest.fixture
@@ -181,6 +183,68 @@ def test_cache_cleared_after_long_gap_between_rounds(round_driver, mono):
     mono(round_driver.failover_timeout + 1)
     round_driver.poll()
     assert round_driver.dns_update_cache == {}
+
+
+def test_cache_cleared_when_heartbeat_resumes_after_timeout(round_driver, mono):
+    # The primary keeps running its rounds, but the heartbeat does not get
+    # written for longer than the timeout: the backup may have taken over.
+    fo = round_driver.failover
+    cache = {'rotate.aprs2.net': 'x'}
+    round_driver.poll()
+
+    fo.heartbeat_ok = False
+    for i in range(round_driver.failover_timeout // 120 + 1):
+        round_driver.dns_update_cache = dict(cache)
+        mono(120)
+        round_driver.poll()
+        assert round_driver.dns_update_cache == cache
+
+    fo.heartbeat_ok = True
+    mono(120)
+    round_driver.poll()
+    assert round_driver.dns_update_cache == {}
+
+    # only once
+    round_driver.dns_update_cache = dict(cache)
+    mono(120)
+    round_driver.poll()
+    assert round_driver.dns_update_cache == cache
+
+
+def test_cache_cleared_when_heartbeat_withheld_past_timeout(round_driver, fake_bind, monkeypatch, mono):
+    # Most pushes failing withholds the heartbeat; once it is written
+    # again after the timeout, the names cached all along are pushed again.
+    names = ['a', 'b', 'c']
+    def update_dns(servers, status):
+        for i, n in enumerate(names):
+            round_driver.dns_push('x', n + '.aprs2.net', ['10.0.0.%d' % i])
+    round_driver.update_dns = update_dns
+    round_driver.failover_last_heartbeat = 5000.0
+    monkeypatch.setattr('dns.query.tcp', FlakyBind(fake_bind, ['b', 'c']))
+    round_driver.poll()
+    assert round_driver.failover.heartbeats == []
+    assert list(round_driver.dns_update_cache) == ['a.aprs2.net']
+
+    mono(round_driver.failover_timeout + 1)
+    monkeypatch.setattr('dns.query.tcp', fake_bind)
+    round_driver.failover_last_round = None   # not the stalled-round case
+    round_driver.poll()
+    assert len(round_driver.failover.heartbeats) == 1
+    assert round_driver.dns_update_cache == {}
+
+
+def test_short_heartbeat_gap_keeps_cache(round_driver, mono):
+    fo = round_driver.failover
+    cache = {'rotate.aprs2.net': 'x'}
+    round_driver.poll()
+    fo.heartbeat_ok = False
+    mono(120)
+    round_driver.poll()
+    fo.heartbeat_ok = True
+    round_driver.dns_update_cache = dict(cache)
+    mono(120)
+    round_driver.poll()
+    assert round_driver.dns_update_cache == cache
 
 
 def test_records_repushed_once_after_transition(round_driver, fake_bind, mono):

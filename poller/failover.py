@@ -184,11 +184,12 @@ class Failover:
         Write the heartbeat record. The driver calls this after a successful
         DNS update round. Only the primary writes it; the backup never does,
         so that the primary's heartbeat is the only thing the backup watches.
+        Returns True if the record was written, False if not.
         """
         if self.role != ROLE_PRIMARY:
-            return
+            return False
 
         ts = int(time.time())
         txt_value = "iid=%s t=%d" % (self.failover_instance_id, ts)
 
-        update_callback(self.failover_record, txt_value)
+        return bool(update_callback(self.failover_record, txt_value))
