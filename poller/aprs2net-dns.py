@@ -38,6 +38,10 @@ DEFAULT_CONF = {
     # Portal URL for downloading configs
     'portal_servers_url': 'https://portal-url.example.com/blah',
     'portal_rotates_url': 'https://portal-url.example.com/blah',
+    # A downloaded portal config is ignored if it has less than this many
+    # percent of the servers known before: more likely a broken response
+    # than a real change. Set to 0 to accept a real mass removal.
+    'portal_min_servers_pct': '50',
     
     # rotates which are not managed
     'unmanaged_rotates': 'hubs.aprs2.net hub-rotate.aprs2.net cwop.aprs.net rotate.aprs.net',
@@ -205,7 +209,8 @@ class DNSDriver:
         	self.red,
         	self.config.get(CONFIG_SECTION, 'portal_servers_url'),
         	self.config.get(CONFIG_SECTION, 'portal_rotates_url'),
-        	self.unmanaged_rotates)
+        	self.unmanaged_rotates,
+        	min_servers_pct=self.config.getint(CONFIG_SECTION, 'portal_min_servers_pct'))
         self.config_manager.start()
     
     def failover_configured(self):

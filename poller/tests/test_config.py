@@ -212,6 +212,41 @@ def test_broken_config_writes_nothing(manager, red):
     assert_previous_state_kept(red)
 
 
+def known_servers(red, n):
+    red.servers = dict(('T2S%d' % i, {'id': 'T2S%d' % i}) for i in range(n))
+
+
+def test_shrunken_config_is_ignored(manager, red, caplog):
+    # portal_json() has 4 usable servers: less than half of 9
+    known_servers(red, 9)
+    before = dict(red.servers)
+    assert manager.process_config_json(portal_json()) is False
+    assert red.servers == before
+    assert red.rotates == {} and red.log == [] and red.address_map is None
+    assert "portal_min_servers_pct=0" in caplog.text
+
+
+def test_config_with_half_of_the_servers_is_applied(manager, red):
+    known_servers(red, 8)
+    assert manager.process_config_json(portal_json()) is True
+    assert 'T2S0' not in red.servers and 'T2TEST' in red.servers
+
+
+def test_shrunken_config_is_applied_with_check_disabled(manager, red):
+    known_servers(red, 100)
+    manager.min_servers_pct = 0
+    assert manager.process_config_json(portal_json()) is True
+    assert 'T2S0' not in red.servers and 'T2TEST' in red.servers
+
+
+def test_shrunken_config_is_fetched_again(manager, red, monkeypatch):
+    known_servers(red, 100)
+    manager.config_etag = '"e0"'
+    monkeypatch.setattr(manager, 'fetch_config', lambda url, etag=None: (portal_json(), '"e1"'))
+    assert manager.refresh_config() is False
+    assert manager.config_etag == '"e0"'
+
+
 def test_good_config_is_applied(manager, red):
     previous_state(red)
     assert manager.process_config_json(portal_json()) is True

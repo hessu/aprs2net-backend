@@ -44,7 +44,8 @@ test_setup = {
 }
 
 class ConfigManager:
-    def __init__(self, log, red, portal_servers_url, portal_rotates_url, unmanaged_rotates = {}, credentials = None):
+    def __init__(self, log, red, portal_servers_url, portal_rotates_url, unmanaged_rotates = {}, credentials = None,
+            min_servers_pct = 50):
         self.log = log
         self.red = red
         
@@ -56,6 +57,9 @@ class ConfigManager:
         self.config_etag = None
         self.unmanaged_rotates = unmanaged_rotates
         self.client_credentials = credentials
+        # A downloaded config is refused if it has less than this many
+        # percent of the servers currently in the database. 0 disables.
+        self.min_servers_pct = min_servers_pct
         
         self.shutdown = False
         
@@ -200,7 +204,9 @@ class ConfigManager:
         True if the config was applied, False if it was refused.
         
         An empty config is refused, and the previous one stays in effect:
-        applying it would delete all servers and rotates. Nothing is
+        applying it would delete all servers and rotates. So is a config
+        which has lost most of its servers: less than min_servers_pct
+        percent of the servers currently in the database. Nothing is
         written in the database before the whole config has been checked.
         """
         
@@ -248,6 +254,16 @@ class ConfigManager:
                 len(rotates), len(usable_servers))
             return False
         
+        # A config which suddenly has far fewer servers than before is
+        # more likely a broken portal response than a real change.
+        known_servers = len(self.red.getServerIds())
+        if self.min_servers_pct > 0 and len(usable_servers) * 100 < known_servers * self.min_servers_pct:
+            self.log.error("Portal: config has %d usable servers, less than %d %% of the %d servers known now,"
+                " ignoring it and keeping the old config (if the change is real, set portal_min_servers_pct=0"
+                " and restart to accept it)",
+                len(usable_servers), self.min_servers_pct, known_servers)
+            return False
+        
         for rid in rotates:
             self.red.storeRotate(rid, rotates[rid])
         
@@ -291,7 +307,6 @@ class ConfigManager:
                     self.log.info("Adding server in poll queue: %s", id)
                     self.red.setPollQ(id, int(time.time()) + random.randint(0,300))
         
-        # TODO: add sanity check for too few servers
         self.red.setAddressMap(addr_map)
         self.log.info("Applied new server configuration")
         self.pollq_cleanup(polled)

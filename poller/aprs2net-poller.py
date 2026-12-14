@@ -25,7 +25,11 @@ DEFAULT_CONF = {
     
     # Portal URL for downloading configs
     'portal_servers_url': 'https://portal-url.example.com/blah',
-    'portal_rotates_url': 'https://portal-url.example.com/blah'
+    'portal_rotates_url': 'https://portal-url.example.com/blah',
+    # A downloaded portal config is ignored if it has less than this many
+    # percent of the servers known before: more likely a broken response
+    # than a real change. Set to 0 to accept a real mass removal.
+    'portal_min_servers_pct': '50'
 }
 
 class Poller:
@@ -63,7 +67,8 @@ class Poller:
         self.config_manager = aprs2_config.ConfigManager(logging.getLogger('config'),
         	self.red,
         	self.config.get(CONFIG_SECTION, 'portal_servers_url'),
-        	self.config.get(CONFIG_SECTION, 'portal_rotates_url'))
+        	self.config.get(CONFIG_SECTION, 'portal_rotates_url'),
+        	min_servers_pct=self.config.getint(CONFIG_SECTION, 'portal_min_servers_pct'))
         self.config_manager.start()
         
         # thread limits
