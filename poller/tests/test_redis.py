@@ -155,6 +155,25 @@ def test_deleting_a_server_removes_its_status_and_log(red):
     assert json.loads(red.red.hashes['aprs2.serverlog']['T2B']) == {'t': 1, 'log': 'x\n'}
 
 
+def test_deleting_a_server_removes_its_availability_statistics(red):
+    day = 86400 * 19000
+    avail = red.red.hashes.setdefault('aprs2.avail', {})
+    for id in ('T2A', 'T2AB', 'T2B'):
+        for d in (day, day - 86400, day - 40 * 86400):
+            avail['%s.%d.up' % (id, d)] = '300'
+            avail['%s.%d.down' % (id, d)] = '60'
+    red.delServer('T2A')
+    # the other servers keep theirs, also one whose ID begins with the same letters
+    assert sorted(set(k.split('.')[0] for k in avail)) == ['T2AB', 'T2B']
+    assert len(avail) == 12
+
+
+def test_deleting_a_server_without_availability_statistics(red):
+    red.storeServer({'id': 'T2A'})
+    red.delServer('T2A')
+    assert red.getServerIds() == []
+
+
 def test_poll_queue(red, monkeypatch):
     monkeypatch.setattr(aprs2_redis.time, 'time', lambda: 1000.0)
     assert red.getPollQ('T2A') is None

@@ -8,6 +8,7 @@ aprs2.net server status poller
 import redis
 import time
 import json
+import re
 
 kServer = 'aprs2.server'
 kAddressMap = 'aprs2.addrmap'
@@ -74,6 +75,13 @@ class APRS2Redis:
         self.red.hdel(kServer, id)
         self.red.hdel(kServerStatus, id)
         self.red.hdel(kServerLog, id)
+        
+        # The availability statistics of the server: updateAvail() only
+        # expires the old days of a server which is still being polled.
+        avail_re = re.compile(re.escape(id) + r'\.\d+\.(up|down)$')
+        avail_keys = [k for k in self.red.hkeys(kAvail) if avail_re.match(k)]
+        if avail_keys:
+            self.red.hdel(kAvail, *avail_keys)
     
     def getServerIds(self):
         return self.red.hkeys(kServer)
