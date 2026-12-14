@@ -231,11 +231,18 @@ class ConfigManager:
             
             members[rid] = []
             
-            for id in servers:
+            for portal_id in servers:
+                # Server IDs are upper case everywhere, whichever way the
+                # portal happens to write them: in the list of servers and
+                # in the member lists of the rotates alike.
+                id = portal_id.upper()
                 #self.log.debug("  server %s", id)
                 if id.startswith('T2POLL-'):
                     continue
-                new = servers.get(id)
+                if id in members[rid]:
+                    # the same server twice in a rotate, in different case
+                    continue
+                new = servers.get(portal_id)
                 members[rid].append(id)
                 old = uniqs.get(id)
                 if old != None:
@@ -275,7 +282,6 @@ class ConfigManager:
         
         for id in uniqs:
             c = uniqs.get(id)
-            id = id.upper()
             #self.log.debug("%s: %r", id, c)
             c['id'] = id
             

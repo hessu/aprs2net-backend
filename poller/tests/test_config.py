@@ -99,10 +99,37 @@ def portal_json():
 def test_rotates_stored_with_members(manager, red):
     manager.process_config_json(portal_json())
     assert set(red.rotates) == {'rotate.aprs2.net', 'hubs.aprs2.net', 'firenet.aprs2.net'}
-    assert red.rotates['rotate.aprs2.net']['members'] == ['t2test', 'T2SIX', 'T2OLD']
-    assert red.rotates['hubs.aprs2.net']['members'] == ['t2test', 'T2HUB1']
+    # the member IDs are upper case, as the IDs of the servers are
+    assert red.rotates['rotate.aprs2.net']['members'] == ['T2TEST', 'T2SIX', 'T2OLD']
+    assert red.rotates['hubs.aprs2.net']['members'] == ['T2TEST', 'T2HUB1']
     assert red.rotates['rotate.aprs2.net']['descr'] == 'Tier 2'
     assert 'servers' not in red.rotates['rotate.aprs2.net']
+
+
+def test_server_ids_are_uppercased_everywhere(manager, red):
+    cfg = {
+        'rotate.aprs2.net': {'servers': {
+            't2lower': {'host': 'lower', 'ipv4': '10.0.0.1'},
+            'T2Mixed': {'host': 'mixed', 'ipv4': '10.0.0.2', 'ipv6': '2001:db8::2'},
+            't2poll-fi': {'host': 'poller', 'ipv4': '10.0.0.100'},
+        }},
+        'hubs.aprs2.net': {'servers': {
+            # the same server, written in another way in another rotate
+            'T2LOWER': {'host': 'lower', 'ipv4': '10.0.0.1'},
+            # and twice in the same rotate
+            't2mixed': {'host': 'mixed', 'ipv4': '10.0.0.2'},
+            'T2MIXED': {'host': 'mixed', 'ipv4': '10.0.0.2'},
+        }},
+    }
+    assert manager.process_config_json(cfg) is True
+    assert red.rotates['rotate.aprs2.net']['members'] == ['T2LOWER', 'T2MIXED']
+    assert red.rotates['hubs.aprs2.net']['members'] == ['T2LOWER', 'T2MIXED']
+    assert set(red.servers) == {'T2LOWER', 'T2MIXED'}
+    assert red.servers['T2LOWER']['id'] == 'T2LOWER'
+    assert red.servers['T2LOWER']['member'] == ['rotate.aprs2.net', 'hubs.aprs2.net']
+    assert red.servers['T2MIXED']['member'] == ['rotate.aprs2.net', 'hubs.aprs2.net']
+    assert set(red.pollq) == {'T2LOWER', 'T2MIXED'}
+    assert red.address_map == {'10.0.0.1': 'T2LOWER', '10.0.0.2': 'T2MIXED', '2001:db8::2': 'T2MIXED'}
 
 
 def test_removed_rotates_are_deleted(manager, red):
