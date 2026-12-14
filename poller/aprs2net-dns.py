@@ -73,6 +73,8 @@ DEFAULT_CONF = {
 
     # Primary/backup failover between two DNS driver instances. Empty
     # failover_record disables it and this instance always updates DNS.
+    # With failover_record set, failover_instance_id is required on both
+    # instances; a partial configuration is refused at startup.
     # TXT record the primary rewrites as a heartbeat after each update round
     'failover_record': '',
     # instance identifier of this node, written into the heartbeat
@@ -137,7 +139,7 @@ class DNSDriver:
         self.failover_record_ttl = self.config.getint(CONFIG_SECTION, 'failover_record_ttl')
 
         self.failover = None
-        if self.failover_record != '' and self.failover_instance_id != '':
+        if self.failover_configured():
             # The heartbeat is looked up from where it is actually written,
             # which the zone override may move. The write goes through
             # dns_push_txt, which applies the override itself.
@@ -203,6 +205,23 @@ class DNSDriver:
         	self.config.get(CONFIG_SECTION, 'portal_rotates_url'),
         	self.unmanaged_rotates)
         self.config_manager.start()
+    
+    def failover_configured(self):
+        """
+        Is failover configured? Raises ValueError for a partial failover
+        configuration instead of quietly running without failover: an
+        instance which was meant to be a backup would then always update
+        DNS, next to the primary.
+        """
+        if self.failover_record == '':
+            if self.failover_role == ROLE_BACKUP:
+                raise ValueError("failover_role is backup, but failover_record is not set")
+            return False
+        
+        if self.failover_instance_id == '':
+            raise ValueError("failover_record is set, but failover_instance_id is not")
+        
+        return True
     
     def fetch_full_status(self):
         """

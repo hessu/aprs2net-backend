@@ -71,6 +71,31 @@ class FlakyBind:
         return self.fake_bind(update, where, timeout)
 
 
+# ---- failover configuration ----
+
+@pytest.mark.parametrize('record, iid, role, expect', [
+    ('', '', 'primary', False),
+    ('_hb.aprs2.net', 'a', 'primary', True),
+    ('_hb.aprs2.net', 'b', 'backup', True),
+    ('_hb.aprs2.net', '', 'primary', ValueError),
+    # a backup without an instance id must not run as a second primary
+    ('_hb.aprs2.net', '', 'backup', ValueError),
+    ('', 'b', 'backup', ValueError),
+    ('', '', 'backup', ValueError),
+    # an empty record disables failover on a primary, whatever else is set
+    ('', 'a', 'primary', False),
+])
+def test_failover_configured(driver, record, iid, role, expect):
+    driver.failover_record = record
+    driver.failover_instance_id = iid
+    driver.failover_role = role
+    if expect is ValueError:
+        with pytest.raises(ValueError):
+            driver.failover_configured()
+    else:
+        assert driver.failover_configured() is expect
+
+
 # ---- heartbeat after an update round ----
 
 def test_heartbeat_written_after_clean_round(round_driver, driver_module):
