@@ -3,7 +3,7 @@
 
 This module implements a logger interface, which logs messages
 using the given regular logger, but also buffers all the log messages
-(up to a limit of X rows), and the buffer can be retrieved in the end.
+(the last bufLen rows of them), and the buffer can be retrieved in the end.
 
 It's used for storing per-server polling log records.
 
@@ -16,6 +16,7 @@ FORMAT = "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 class PollingLog:
     def __init__(self, log, bufLen=1000):
         self.log = log
+        self.buf_len = bufLen
         self.buf = []
         self.buf_formatter = logging.Formatter(FORMAT, None)
     
@@ -26,6 +27,9 @@ class PollingLog:
         record = self.log.makeRecord("poller", level, "(fn)", 0, msg, args, None, "()", None)
         s = self.buf_formatter.format(record)
         self.buf.append(s)
+        # The end of the log has the verdict, so the oldest rows go first
+        if len(self.buf) > self.buf_len:
+            del self.buf[0:len(self.buf) - self.buf_len]
     
     def buffer_string(self):
         """

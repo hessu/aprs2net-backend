@@ -52,3 +52,18 @@ def test_buffers_are_separate(log):
     other = aprs2_logbuf.PollingLog(logging.getLogger('test-logbuf'))
     log.info("one")
     assert other.buf == []
+
+
+def test_buffer_keeps_the_last_rows():
+    log = aprs2_logbuf.PollingLog(logging.getLogger('test-logbuf'), bufLen=3)
+    for i in range(5):
+        log.info("row %d", i)
+    assert [s.rsplit(' - ', 1)[1] for s in log.buf] == ['row 2', 'row 3', 'row 4']
+
+
+def test_buffer_limit_default():
+    log = aprs2_logbuf.PollingLog(logging.getLogger('test-logbuf'))
+    for i in range(1005):
+        log.debug("row %d", i)
+    assert len(log.buf) == 1000
+    assert log.buf[0].endswith(' - row 5') and log.buf[-1].endswith(' - row 1004')
