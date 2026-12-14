@@ -121,19 +121,21 @@ class DNSDriver:
         
         self.dns_master = self.config.get(CONFIG_SECTION, 'dns_master')
         self.poll_interval = self.config.getint(CONFIG_SECTION, 'poll_interval')
-        self.dns_zones = self.config.get(CONFIG_SECTION, 'dns_zones').split(' ')
+        # Lists are split on any whitespace: an empty setting is an empty
+        # list, and extra spaces do not make empty entries.
+        self.dns_zones = self.config.get(CONFIG_SECTION, 'dns_zones').split()
         self.dns_zone_override = self.config.get(CONFIG_SECTION, 'dns_zone_override') or None
         if self.dns_zone_override:
             self.log.warning("DNS zone override in effect: all records will be written in zone %s", self.dns_zone_override)
         self.master_rotate = self.config.get(CONFIG_SECTION, 'master_rotate')
-        self.unmanaged_rotates = self.config.get(CONFIG_SECTION, 'unmanaged_rotates').split(' ')
+        self.unmanaged_rotates = self.config.get(CONFIG_SECTION, 'unmanaged_rotates').split()
         self.fullfeed_rotate = self.config.get(CONFIG_SECTION, 'fullfeed_rotate')
         self.fullfeed_min_clients = self.config.getint(CONFIG_SECTION, 'fullfeed_min_clients')
         self.is2_rotate = self.config.get(CONFIG_SECTION, 'is2_rotate')
         self.fullfeed_is2_rotate = self.config.get(CONFIG_SECTION, 'fullfeed_is2_rotate')
         # rotates derived from the master rotate's members by the poll results
         self.derived_rotates = [r for r in (self.fullfeed_rotate, self.is2_rotate, self.fullfeed_is2_rotate) if r]
-        self.pollers = self.config.get(CONFIG_SECTION, 'pollers').split(' ')
+        self.pollers = self.config.get(CONFIG_SECTION, 'pollers').split()
         self.max_test_result_age = self.config.getint(CONFIG_SECTION, 'max_test_result_age')
         self.min_polled_servers = self.config.getint(CONFIG_SECTION, 'min_polled_servers')
         self.min_polled_ok_pct = self.config.getint(CONFIG_SECTION, 'min_polled_ok_pct')
@@ -175,10 +177,12 @@ class DNSDriver:
         if key:
             self.dns_keyring = dns.tsigkeyring.from_text({ 'aprs2net-dns.' : key })
     
-        cloudflare_zones = self.config.get(CONFIG_SECTION, 'cloudflare_zones').split(' ')
+        cloudflare_zones = self.config.get(CONFIG_SECTION, 'cloudflare_zones').split()
         cloudflare_token = self.config.get(CONFIG_SECTION, 'cloudflare_token')
         self.dns_cloudflare = None
-        if cloudflare_token and cloudflare_zones:
+        # The token alone enables the cloudflare backend, as it always has:
+        # the cloudflare client does not use the list of zones yet.
+        if cloudflare_token:
             self.dns_cloudflare = aprs2cf(logging.getLogger('cloudflare'), cloudflare_token, cloudflare_zones)
     
         self.dns_ttl = self.config.getint(CONFIG_SECTION, 'dns_ttl')

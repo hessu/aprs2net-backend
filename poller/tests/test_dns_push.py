@@ -4,6 +4,7 @@ cloudflare client, the zone override and failure reporting.
 """
 
 import socket
+import types
 
 import pytest
 
@@ -80,6 +81,17 @@ def test_heartbeat_is_never_deduplicated(driver, fake_bind):
     driver.dns_push_txt(HEARTBEAT, 'same')
     driver.dns_push_txt(HEARTBEAT, 'same')
     assert len(fake_bind.sent) == 2
+
+
+def test_no_zones_configured_pushes_nothing(driver, fake_bind):
+    driver.dns_zones = []
+    pushed = []
+    driver.dns_cloudflare = types.SimpleNamespace(dns_push=lambda *a, **kw: pushed.append(a) or True)
+    assert driver.dns_push('x', 'rotate.aprs2.net', ['1.2.3.4']) is True
+    assert driver.dns_push('x', 'host..', ['1.2.3.4']) is True
+    assert driver.dns_push_txt(HEARTBEAT, 'v1') is True
+    assert fake_bind.sent == [] and pushed == []
+    assert driver.dns_push_attempts == 0 and driver.dns_update_cache == {}
 
 
 # ---- failure reporting ----
