@@ -85,7 +85,9 @@ class aprs2cf:
         
         trim_end = '.' + zone
         if not fqdn.endswith(trim_end):
-            self.log.error("FQDN %s does not end with zone %s", fqdn, trim_end)
+            # cutting the zone off the end would leave some other name
+            self.log.error("DNS push [%s]: FQDN %s does not end with zone %s, not updating", logid, fqdn, trim_end)
+            return False
         name = fqdn[0:len(trim_end)*-1]
         self.log.info("Updating %r in zone %r", name, use_zone)
 

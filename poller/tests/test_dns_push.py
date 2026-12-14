@@ -498,9 +498,11 @@ def test_cloudflare_cname_with_addresses_is_refused(cloudflare):
     assert cloudflare.api.calls == []
 
 
-def test_cloudflare_name_outside_the_zone_is_logged(cloudflare, caplog):
-    cloudflare.dns_push('x', 'aprs2.net', 'rotate.example.org', v4_addrs=['1.1.1.1'])
+def test_cloudflare_name_outside_the_zone_is_a_failure(cloudflare, caplog):
+    assert cloudflare.dns_push('x', 'aprs2.net', 'rotate.example.org', v4_addrs=['1.1.1.1']) is False
     assert 'FQDN rotate.example.org does not end with zone .aprs2.net' in caplog.text
+    # nothing is done to the name which cutting the zone off would leave
+    assert cloudflare.api.calls == []
 
 
 # ---- cloudflare as the only backend ----
