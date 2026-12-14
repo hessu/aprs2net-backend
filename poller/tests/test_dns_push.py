@@ -344,6 +344,17 @@ def test_cf_addresses_are_created_in_canonical_form(cloudflare):
     assert cloudflare.api.calls == [('put', 'r2', {'name': 'rot', 'type': 'AAAA', 'content': '2001:db8::1', 'comment': 'aprs2-dynamic'})]
 
 
+def test_cf_address_given_twice_is_one_record(cloudflare):
+    assert cloudflare.dns_push('x', 'aprs.is', 'rot.aprs.is',
+        v4_addrs=['1.1.1.1', '2.2.2.2', '1.1.1.1'],
+        v6_addrs=['2001:DB8::1', '2001:db8:0:0:0:0:0:1', '2001:db8::1']) is True
+    assert [(c[0], c[-1]['type'], c[-1]['content']) for c in cloudflare.api.calls] == [
+        ('post', 'A', '1.1.1.1'),
+        ('post', 'A', '2.2.2.2'),
+        ('post', 'AAAA', '2001:db8::1'),
+    ]
+
+
 def test_cf_something_not_an_address_is_passed_as_it_is(cloudflare):
     # left for the API to refuse
     assert cloudflare.dns_push('x', 'aprs.is', 'rot.aprs.is', v4_addrs=['not-an-address']) is True

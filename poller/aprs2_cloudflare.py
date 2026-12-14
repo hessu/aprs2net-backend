@@ -94,9 +94,11 @@ class aprs2cf:
         if txt != None and (cname or v4_addrs or v6_addrs):
             raise ValueError("TXT and other data")
         
-        # Addresses are compared, and created, in their canonical form
-        v4_addrs = [normalize_addr(a) for a in v4_addrs]
-        v6_addrs = [normalize_addr(a) for a in v6_addrs]
+        # Addresses are compared, and created, in their canonical form.
+        # An address given twice, in the same form or in another, is
+        # one record.
+        v4_addrs = list(dict.fromkeys(normalize_addr(a) for a in v4_addrs))
+        v6_addrs = list(dict.fromkeys(normalize_addr(a) for a in v6_addrs))
 
         fqdn_query = name + "." + use_zone
         old_records = []
