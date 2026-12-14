@@ -183,9 +183,15 @@ class ConfigManager:
         if j == False:
             return False
         
+        result = self.process_config_json(j)
+        
+        # Only remember the etag once the config has been applied. If the
+        # processing fails midway, the same config must be downloaded and
+        # processed again on the next round, instead of getting a 304 for
+        # it until the portal's config happens to change.
         self.config_etag = new_etag
         
-        return self.process_config_json(j)
+        return result
     
     def process_config_json(self, j):
         """

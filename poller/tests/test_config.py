@@ -153,3 +153,38 @@ def test_empty_config(manager, red):
     manager.process_config_json({})
     assert red.servers == {} and red.pollq == {}
     assert red.address_map == {}
+
+
+# ---- etag handling ----
+
+def test_etag_remembered_after_config_is_applied(manager, monkeypatch):
+    monkeypatch.setattr(manager, 'fetch_config', lambda url, etag=None: ({}, '"e1"'))
+    manager.refresh_config()
+    assert manager.config_etag == '"e1"'
+
+
+def test_etag_not_remembered_if_processing_fails(manager, monkeypatch):
+    # A config which failed to apply must be fetched and processed again,
+    # not skipped as unmodified on the next round.
+    manager.config_etag = '"e0"'
+    monkeypatch.setattr(manager, 'fetch_config', lambda url, etag=None: ({}, '"e1"'))
+
+    def crash(j):
+        raise RuntimeError("redis down")
+    monkeypatch.setattr(manager, 'process_config_json', crash)
+    with pytest.raises(RuntimeError):
+        manager.refresh_config()
+    assert manager.config_etag == '"e0"'
+
+    applied = []
+    monkeypatch.setattr(manager, 'process_config_json', applied.append)
+    manager.refresh_config()
+    assert applied == [{}]
+    assert manager.config_etag == '"e1"'
+
+
+def test_etag_kept_when_nothing_fetched(manager, monkeypatch):
+    manager.config_etag = '"e0"'
+    monkeypatch.setattr(manager, 'fetch_config', lambda url, etag=None: (False, None))
+    assert manager.refresh_config() is False
+    assert manager.config_etag == '"e0"'
